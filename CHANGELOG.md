@@ -6,6 +6,8 @@ as appropriate. The package's `0.1.0` version is not a claim of a tagged release
 
 ## Unreleased
 
+- 2026-11-28 — Choose English or the pull request author’s language in workspace review settings.
+
 - 2026-11-27 — Allow dashboard editions to place actions after the account security settings.
 - 2026-11-27 — Keep paginated review history current and preserve repository and selection when opening linked reviews.
  

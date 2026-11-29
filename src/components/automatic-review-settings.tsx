@@ -6,6 +6,7 @@ import styles from "./settings.module.css";
 import shared from "./dashboard.module.css";
 import { useDashboardEdition } from "./dashboard-edition";
 import { useNotifications } from "./notification-toast";
+import { SearchableSelect } from "./ui/searchable-select";
 import { Switch } from "./ui/switch";
 
 export function AutomaticReviewSettings({ organizationId }: { organizationId: string }) {
@@ -72,6 +73,21 @@ export function AutomaticReviewSettings({ organizationId }: { organizationId: st
           onChange={event => void change("check_threshold", event.target.value as ReviewSettings["check_threshold"])}>
           {Object.entries(checkThresholdLabels).map(([value, label]) => <option key={value} value={value}>{value} · {label}</option>)}
         </select>
+      </div>
+    </div>
+    <div className={styles.row}>
+      <div className={styles.fieldDescription}>
+        <label htmlFor="review-language">Review language</label>
+        <p>Match the language of the PR title and description, or always write reviews in English. Unclear PRs use English.</p>
+      </div>
+      <div className={styles.field}>
+        <SearchableSelect id="review-language" label="Review language" value={settings ? settings.review_language ?? "english" : ""}
+          placeholder={loadFailed ? "Unavailable" : "Loading…"} disabled={!settings?.can_manage || busy}
+          options={[{ value: "english", label: "English" }, { value: "pull_request", label: "Match pull request language" }]}
+          searchPlaceholder="Search options…" emptyMessage="No matching options."
+          onValueChange={value => {
+            if ((value === "english" || value === "pull_request") && value !== settings?.review_language) void change("review_language", value);
+          }} />
       </div>
     </div>
     <div className={styles.row}>
