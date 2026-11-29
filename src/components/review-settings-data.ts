@@ -12,6 +12,7 @@ export type ReviewSettings = {
   auto_fix: boolean;
   ignored_authors: string[];
   check_threshold: keyof typeof checkThresholdLabels;
+  review_language: "english" | "pull_request";
   diagram_direction: "TD" | "LR";
   can_manage: boolean;
 };
