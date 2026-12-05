@@ -9,6 +9,8 @@ import type { FindingRow } from "@inkspect/core/lib/findings";
 import { buildOverview } from "@inkspect/core/lib/review-overview";
 import { DashboardOverview, type InitialReviewOverview } from "../../../src/components/dashboard-overview";
 import { DashboardWidgetsProvider } from "../../../src/components/dashboard-edition";
+import { ReviewReportView } from "../../../src/components/review-report";
+import { reviewReportFixture } from "./review-report-fixture";
 import { ReviewFix } from "../../../src/components/review-fix";
 import { CodePanel, patchLines } from "../../../src/components/review-inspection";
 import { ReviewWorkspace } from "../../../src/components/review-workspace";
@@ -103,7 +105,7 @@ test("the findings timeline groups local review days and preserves server sort o
   assert.deepEqual([...document.querySelectorAll("time")].map(time => time.getAttribute("dateTime")), dates.slice(0, 4));
 });
 
-test("read-only findings link to the originating review and display the status without a write action", () => {
+test("read-only findings link to the originating review and display the status without a write action", async t => {
   const row = { id: "F1", jobId: "6e0f8498-0590-448f-85ef-cb8129656822", repositoryId: 11, repository: "example/first",
     ordinal: 1, title: "Missing guard", severity: "high", path: "src/main.ts", line: 7, advisory: false, pullNumber: 4,
     createdAt: "2026-11-27T12:00:00.123456Z", resolution: { status: "open", source: "latest_review" } as const, readOnly: true };
@@ -111,16 +113,26 @@ test("read-only findings link to the originating review and display the status w
   assert.equal(document.querySelector('[data-status="open"]')?.textContent, "Open");
   assert.ok(document.querySelector("h4 a")?.getAttribute("href")?.includes(row.jobId));
   assert.equal(document.querySelector('button[aria-label^="Mark as resolved"]'), null);
-  const closed = { ...row, ordinal: 2, id: "F2", resolution: { status: "resolved", source: "github_thread" } as const };
-  const page = (rows: FindingRow[]) => parseHTML(renderToStaticMarkup(<FindingsTimeline organizationId="example" findings={rows} />)).document;
-  const mixed = page([closed, row]);
-  const group = mixed.querySelector("details");
-  assert.ok(group);
-  assert.equal(group.hasAttribute("open"), false);
-  assert.equal(group.querySelector("summary")?.textContent, "Resolved on GitHub (1)");
-  assert.equal(group.querySelectorAll("h4").length, 1);
-  assert.equal(mixed.querySelector('[data-finding-status="open"]')?.closest("details"), null);
-  assert.equal(page([row]).querySelector("details"), null);
+  const closed = { ...row, ordinal: 2, id: "F2", title: "Reopened guard", resolution: { status: "resolved", source: "github_thread" } as const };
+  const doc = dashboardDocument(t);
+  const root = createRoot(doc.getElementById("dashboard")!);
+  const render = (rows: FindingRow[]) => act(async () => root.render(<FindingsTimeline organizationId="example" findings={rows} />));
+  try {
+    await render([closed, row]);
+    const group = doc.querySelector("details");
+    assert.ok(group);
+    assert.equal(group.hasAttribute("open"), false);
+    assert.equal(group.querySelector("summary")?.textContent, "Resolved on GitHub (1)");
+    assert.equal(group.querySelectorAll("h4").length, 1);
+    assert.equal(doc.querySelector('[data-finding-status="open"]')?.closest("details"), null);
+    const originalHref = group.querySelector("h4 a")?.getAttribute("href");
+    assert.ok(originalHref);
+    await render([{ ...closed, resolution: row.resolution }, row]);
+    assert.equal(doc.querySelector("details"), null);
+    assert.equal(doc.querySelectorAll('[data-finding-status="open"]').length, 2);
+    const reopenedLink = [...doc.querySelectorAll("h4 a")].find(link => link.textContent === closed.title);
+    assert.equal(reopenedLink?.getAttribute("href"), originalHref);
+  } finally { await act(async () => root.unmount()); }
 
 });
 
@@ -225,6 +237,41 @@ function dashboardDocument(t: TestContext) {
   t.after(() => { document.body.innerHTML = ""; });
   return document;
 }
+
+test("mixed report statuses preserve the original ordinal for each resolution action", async t => {
+  const doc = dashboardDocument(t);
+  const root = createRoot(doc.getElementById("dashboard")!);
+  const value = reviewReportFixture();
+  const first = value.report.findings[0];
+  const second = { ...first, id: "F2", title: "Second finding" };
+  value.report.findings.push(second);
+  const open = { status: "open", source: "latest_review" } as const;
+  const closed = { status: "resolved", source: "github_thread" } as const;
+  const sent: { findingId: string; ordinal: number }[] = [];
+  t.mock.method(globalThis, "fetch", async (_input: unknown, init: RequestInit) => {
+    const { findingId, ordinal } = JSON.parse(String(init.body));
+    sent.push({ findingId, ordinal });
+    return Response.json({ resolution: { status: "resolved", source: "manual" } });
+  });
+  const render = (statuses: typeof value.finding_statuses) => act(async () => root.render(
+    <ReviewReportView value={{ ...value, finding_statuses: statuses }} organizationId="example" />));
+  try {
+    for (const [statuses, visible, hidden] of [
+      [[closed, open], second, first], [[open, closed], first, second],
+    ] as const) {
+      await render([...statuses]);
+      const group = doc.querySelector("#review-findings details:has(article)");
+      assert.ok(group);
+      assert.equal(group.hasAttribute("open"), false);
+      assert.deepEqual([...group.querySelectorAll("h4")].map(h => h.textContent), [hidden.title]);
+      const button = doc.querySelector<HTMLButtonElement>(`button[aria-label="Mark as resolved: ${visible.title}"]`);
+      assert.ok(button);
+      assert.equal(button.closest("details"), null);
+      await act(async () => button.click());
+    }
+    assert.deepEqual(sent, [{ findingId: second.id, ordinal: 2 }, { findingId: first.id, ordinal: 1 }]);
+  } finally { await act(async () => root.unmount()); }
+});
 
 test("a stale report rechecks the current PR without starting a fix and opens its queued review", async t => {
   const doc = dashboardDocument(t);

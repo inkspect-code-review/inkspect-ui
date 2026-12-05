@@ -6,7 +6,7 @@ as appropriate. The package's `0.1.0` version is not a claim of a tagged release
 
 ## Unreleased
 
-- 2026-12-05 — Collapse findings and comments resolved on GitHub in the dashboard.
+- 2026-12-05 — Collapse findings and comments resolved on GitHub in the dashboard. Exercise reopened findings, mixed-status report actions and open inline comments in the render tests.
 
 - 2026-12-05 — Show GitHub thread resolutions in Findings and Reviews.
 
