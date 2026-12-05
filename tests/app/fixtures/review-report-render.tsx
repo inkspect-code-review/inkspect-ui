@@ -1,32 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { parseHTML } from "linkedom";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ReviewFix } from "@inkspect/ui/components/review-fix";
 import { ReviewCostView } from "@inkspect/ui/components/review-cost";
 import { ReviewDiagram, ReviewReportView } from "@inkspect/ui/components/review-report";
-import type { ReportResponse } from "@inkspect/core/lib/review-types";
+import { reviewReportFixture as fixture } from "./review-report-fixture";
 import { allFindingFixPrompts, findingFixPrompt } from "@inkspect/core/lib/review-prompts";
 import { publishedDiagramSource, themedFlowchart } from "../../../src/components/published-review-diagram";
 import { PullConversation } from "../../../src/components/review-inspection";
 import { readFileSync } from "node:fs";
 import { reviewSarif, downloadReviewSarif } from "../../../src/components/review-sarif";
 
-function fixture(): ReportResponse {
-  const revision = { repository_id: "1", revision_id: "a".repeat(40) };
-  return {
-    freshness_check: "unavailable", freshness_checked_at: "2026-10-29T10:00:00Z", fix_prompt: "Fix the boundary", finding_prompts: { F1: "Test perfect squares" },
-    report: {
-      decision: "needs_changes", summary: "Boundary error in math helpers.",
-      scores: { code_quality: { score: 3, rationale: "Missing boundary test", to_improve: "Include the square-root boundary" }, security: { score: 5, rationale: "No sensitive operations" } },
-      change_alignment: { level: "partial", rationale: "Prime factors can be composite" },
-      run: { id: "run", status: "completed", freshness: "stale", coverage_complete: false, target: revision, base: revision, model: { provider: "bedrock", model_id: "test" }, exclusions: { excluded_files: 2, ignore: { revision, digest: "b".repeat(64) } } },
-      findings: [{ id: "F1", title: "Include the boundary", severity: "P1", reason: "<script>unsafe()</script>", suggestion: "Use <=", verification: "Run perfect-square tests", location: { path: "src/math.ts", start_line: 12, end_line: 14 }, evidence_ids: ["E1"] }],
-      evidence: [{ id: "E1", kind: "source", origin: "repository", outcome: "observed", revision }],
-      verification_gaps: [{ reason: "Tests could not run", blocking: true }], assessments: [],
-      diagram: { title: "Math flow", view: "current", nodes: [{ id: "a", label: "Input" }], edges: [] },
-    },
-  };
-}
 
 test("SARIF download contains the recorded locations and coverage and keeps alert IDs across revisions", () => {
   const { report } = fixture();
@@ -94,11 +79,12 @@ test("the overview downloads an empty, completed SARIF report as a local file", 
 
 test("structured reports work without Markdown and preserve important review information", () => {
   const html = renderToStaticMarkup(<ReviewReportView value={fixture()} />);
-  for (const text of ["Changes requested", "Boundary error", "Code quality", "Security", "Partially aligned", "Prime factors", "src/math.ts:12–14", "Suggested fix", "Run perfect-square tests", "Tests could not run", "2 changed files were excluded", "coverage is incomplete", "could not be checked", "recorded snapshot", "Behavior map", "evidence-E1"]) assert.ok(html.toLowerCase().includes(text.toLowerCase()), text);
+  for (const text of ["Changes requested", "Boundary error", "Code quality", "Security", "Partially aligned", "Prime factors", "src/math.ts:12–14", "Suggested fix", "Run perfect-square tests", "Tests could not run", "2 changed files were excluded", "recorded snapshot", "Behavior map", "evidence-E1"]) assert.ok(html.toLowerCase().includes(text.toLowerCase()), text);
+  assert.match(html, /Coverage is incomplete\. Some areas could not be fully reviewed\./);
   assert.match(html, /&lt;script&gt;unsafe/);
   assert.doesNotMatch(html, /<script|<iframe|<pre/);
   assert.match(html, /<meter[^>]*value="3"/);
-  assert.match(html, /<textarea[^>]*readonly/);
+  assert.match(html, /<textarea[^>]*readonly/i);
   assert.doesNotMatch(html, /<details[^>]* open/);
 });
 
@@ -124,6 +110,12 @@ test("finding resolution preserves the original report and distinguishes manual 
   value.finding_statuses = [{ status: "resolved", source: "github_thread" }];
   const github = renderToStaticMarkup(<ReviewReportView value={value} organizationId="workspace" />);
   assert.match(github, /Resolved on GitHub/);
+  const githubGroup = parseHTML(github).document.querySelector("#review-findings details:has(article)");
+  assert.ok(githubGroup);
+  assert.equal(githubGroup.hasAttribute("open"), false);
+  assert.equal(githubGroup.querySelector("summary")?.textContent, "Resolved on GitHub (1)");
+  assert.ok(githubGroup.querySelector("article"));
+  assert.equal(parseHTML(manual).document.querySelector("#review-findings article")?.closest("details"), null);
   assert.doesNotMatch(github, /Mark resolved|Undo manual resolution|Verified AI fix/);
   value.finding_statuses = [{ status: "not_detected", source: "latest_review", reviewId: "latest", commit: "a".repeat(40) }];
   const absent = renderToStaticMarkup(<ReviewReportView value={value} organizationId="workspace" />);
@@ -199,8 +191,12 @@ test("the review map reads the published flowchart verbatim and ignores nested e
 test("published behavior maps use the active palette while preserving graph structure", () => {
   const graph = 'flowchart TD\n  a{"Proceed?"}:::decision\n  a -.->|"yes"| b["Save"]:::issue\n  classDef decision fill:#fff1c2,stroke:#956300,color:#382600\n  classDef issue fill:#ffe2df,stroke:#af3935,color:#481414';
   const themes = readFileSync("src/styles/dashboard-themes.css", "utf8");
-  const palettes = [...themes.matchAll(/\[data-dashboard-theme="([^"]+)"\]\s*\{([^}]+)\}/g)];
-  assert.ok(palettes.length >= 5);
+  const palettes = new Map<string, Record<string, string>>();
+  for (const [, name, rules] of themes.matchAll(/\[data-dashboard-theme="([^"]+)"\]\s*\{([^}]+)\}/g)) {
+    const overrides = Object.fromEntries([...rules.matchAll(/--dash-([\w-]+):\s*([^;]+);/g)].map(([, token, value]) => [token, value.trim()]));
+    palettes.set(name, { ...palettes.get(name), ...overrides });
+  }
+  assert.ok(palettes.size >= 5);
   function luminance(hex: string) {
     const rgb = [1, 3, 5].map(i => parseInt(hex.slice(i, i+2), 16) / 255)
       .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
@@ -210,8 +206,7 @@ test("published behavior maps use the active palette while preserving graph stru
     const x = luminance(a), y = luminance(b);
     return (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
   }
-  for (const [, name, rules] of palettes) {
-    const colors = Object.fromEntries([...rules.matchAll(/--dash-([\w-]+):\s*([^;]+);/g)].map(([, token, value]) => [token, value.trim()]));
+  for (const [name, colors] of palettes) {
     const css = { getPropertyValue: (name: string) => colors[name.slice(7)] } as CSSStyleDeclaration;
     const { source, themeVariables } = themedFlowchart(graph, css);
     assert.equal(themeVariables.darkMode, colors.scheme === "dark");
@@ -292,13 +287,23 @@ test("PR conversation gives the opening post and every reply its own message car
     title: "Document the change", author: "sam", state: "merged", body: "### Summary", base: "main", head: "topic",
     additions: 3, deletions: 1, changedFiles: 1, url, checks: [], moreChecks: false, moreComments: false,
     comments: ["inkspectsi[bot]", "another[bot]"].map((author, i) => ({ id: i + 1, author, body: "Reply", createdAt: "2026-11-28T00:00:00Z" })),
-    inlineComments: [{ id: 1, author: "inkspectsi[bot]", body: "Check the return value", createdAt: "2026-11-27T00:00:00Z", path: "src/app.ts", line: 8 }],
+    inlineComments: [{ id: 1, author: "inkspectsi[bot]", body: "Check the return value", createdAt: "2026-11-27T00:00:00Z", path: "src/app.ts", line: 8, resolved: true },
+      { id: 2, author: "sam", body: "Still needs verification", createdAt: "2026-11-29T00:00:00Z", path: "src/other.ts", line: 9, resolved: false }],
   }} />);
-  assert.equal((html.match(/<article /g) || []).length, 4);
+  assert.equal((html.match(/<article /g) || []).length, 5);
   const cards = html.match(/<li\b[\s\S]*?<\/li>/g) ?? [];
   assert.match(cards[1], /<img\b[^>]*src="\/brand\/inkspect-symbol-white\.svg"/);
   assert.match(cards[1], /#discussion_r1"><code>src\/app\.ts:8<\/code>/);
-  assert.match(cards[1], /Check the return value/);
+  const comment = parseHTML(cards[1]).document.querySelector("article details");
+  assert.ok(comment);
+  assert.equal(comment.hasAttribute("open"), false);
+  assert.equal(comment.querySelector("summary")?.textContent, "Resolved on GitHub");
+  assert.match(comment.textContent ?? "", /Check the return value/);
+  const openComment = parseHTML(cards[4]).document.querySelector("article");
+  assert.ok(openComment);
+  assert.match(openComment.textContent ?? "", /Still needs verification/);
+  assert.equal(openComment.querySelector("details"), null);
+  assert.ok(openComment.querySelector(`a[href="${url}#discussion_r2"] code`));
   assert.match(cards[2], /inkspect-symbol-white/);
   assert.doesNotMatch(cards[0] + cards[3], /inkspect-symbol/);
   assert.match(html, /Pull request description[\s\S]*<h3>Summary<\/h3>/);

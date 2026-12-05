@@ -90,3 +90,5 @@
 .finding p, .file > p, .loading { font-size: var(--dash-type-caption); }
 .file > p { padding: 12px; }
 @container (max-width: 620px) { .diffLayout { grid-template-columns: minmax(0,1fr); } .tree { position: static; max-height: 200px; } }
+
+.resolvedComment > summary { cursor: pointer; padding: 8px 14px; color: var(--dash-muted); font-size: var(--dash-type-label); }

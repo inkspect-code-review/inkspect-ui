@@ -6,6 +6,8 @@ as appropriate. The package's `0.1.0` version is not a claim of a tagged release
 
 ## Unreleased
 
+- 2026-12-05 — Collapse findings and comments resolved on GitHub in the dashboard. Exercise reopened findings, mixed-status report actions, open inline comments and report warnings in the render tests.
+
 - 2026-12-05 — Show GitHub thread resolutions in Findings and Reviews.
 
 - 2026-12-04 — Show when the indexed default branch has no files and how to generate a description after adding files.

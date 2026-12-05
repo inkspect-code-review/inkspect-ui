@@ -68,6 +68,9 @@
 .dayHeader { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 14px; }
 .dayHeader h3 { margin: 0; color: var(--dash-text); font-size: var(--dash-type-lead); font-weight: 650; }
 .dayHeader > span, .actions { color: var(--dash-muted); font-size: var(--dash-type-label); font-variant-numeric: tabular-nums; }
+.resolvedGroup { margin-block: 10px; font-size: var(--dash-type-label); }
+.resolvedGroup > summary { cursor: pointer; color: var(--dash-muted); }
+.resolvedGroup[open] > summary { margin-block-end: 14px; }
 .result { --marker-size: 30px; position: relative; display: grid; grid-template-columns: var(--marker-size) minmax(0, 1fr) max-content auto; align-items: start; column-gap: 14px; }
 .result:not(:last-child) { padding-block-end: 20px; }
 .result:not(:last-child)::before { content: ""; position: absolute; inset-inline-start: calc(var(--marker-size) / 2); inset-block: calc(var(--marker-size) + 3px) 3px; border-inline-start: 1px solid var(--dash-border); }

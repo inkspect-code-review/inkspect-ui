@@ -125,18 +125,30 @@ function Findings({ value, organizationId }: { value: DisplayValue; organization
   const r = value.report;
   const allPrompts = "finding_prompts" in value ? allFindingFixPrompts(value) : "";
   const [copyFailed, setCopyFailed] = useState(false);
+  const visibleCards: ReactNode[] = [];
+  const resolvedCards: ReactNode[] = [];
+  r.findings.forEach((f, index) => {
+    const status = value.finding_statuses?.[index];
+    const cards = status?.source === "github_thread" ? resolvedCards : visibleCards;
+    cards.push(<article key={`${f.id}:${index}`} className={styles.finding} data-finding-status={status?.status}>
+      <header><span className={styles.severity} data-severity={f.severity}>{f.severity}</span><h4>{f.title}</h4>{f.advisory && <span className={styles.badge}>Advisory</span>}</header>
+      {f.location && <code className={styles.findingLocation}>{f.location.path}{f.location.start_line && `:${f.location.start_line}`}{f.location.end_line && f.location.end_line !== f.location.start_line ? `–${f.location.end_line}` : ""}</code>}
+      <FindingStatusControl value={status ?? undefined} organizationId={organizationId} repositoryId={Number(r.run.target.repository_id)} jobId={r.run.id} ordinal={index + 1} findingId={f.id} title={f.title} />
+      <p>{f.reason}</p>
+      <details className={styles.findingDetail}><summary>Suggested fix & verification</summary><dl><dt>Suggested fix</dt><dd>{f.suggestion}</dd><dt>How to verify</dt><dd>{f.verification}</dd></dl><EvidenceLinks ids={f.evidence_ids} /></details>
+      {"finding_prompts" in value && findingFixPrompt(value, f.id).trim() && <FixPrompt value={findingFixPrompt(value, f.id)} label="AI fix prompt" />}
+    </article>);
+  });
   return <section id="review-findings" className={styles.reportSection} aria-labelledby="review-findings-title">
     <div className={styles.sectionHeading}><h3 id="review-findings-title">Findings <span className={styles.findingCount}>{r.findings.length}</span></h3>{"finding_prompts" in value && r.findings.length > 0 && <CopyPromptButton value={allPrompts} label="Copy fix prompts" ariaLabel="Copy fix prompts for all findings" onFailure={() => setCopyFailed(true)} onSuccess={() => setCopyFailed(false)} />}</div>
     {copyFailed && <div className={styles.copyFallback}><textarea aria-label="All finding fix prompts" readOnly value={allPrompts} rows={6} onFocus={event => event.currentTarget.select()} /></div>}
     {!r.findings.length && <p className={styles.muted}>No findings on the reviewed changes. See the Verification tab for coverage.</p>}
-    <div className={styles.findingList}>{r.findings.map((f, index) => <article key={`${f.id}:${index}`} className={styles.finding} data-finding-status={value.finding_statuses?.[index]?.status}>
-      <header><span className={styles.severity} data-severity={f.severity}>{f.severity}</span><h4>{f.title}</h4>{f.advisory && <span className={styles.badge}>Advisory</span>}</header>
-      {f.location && <code className={styles.findingLocation}>{f.location.path}{f.location.start_line && `:${f.location.start_line}`}{f.location.end_line && f.location.end_line !== f.location.start_line ? `–${f.location.end_line}` : ""}</code>}
-      <FindingStatusControl value={value.finding_statuses?.[index] ?? undefined} organizationId={organizationId} repositoryId={Number(r.run.target.repository_id)} jobId={r.run.id} ordinal={index + 1} findingId={f.id} title={f.title} />
-      <p>{f.reason}</p>
-      <details className={styles.findingDetail}><summary>Suggested fix & verification</summary><dl><dt>Suggested fix</dt><dd>{f.suggestion}</dd><dt>How to verify</dt><dd>{f.verification}</dd></dl><EvidenceLinks ids={f.evidence_ids} /></details>
-      {"finding_prompts" in value && findingFixPrompt(value, f.id).trim() && <FixPrompt value={findingFixPrompt(value, f.id)} label="AI fix prompt" />}
-    </article>)}</div>
+    <div className={styles.findingList}>{visibleCards}
+      {resolvedCards.length > 0 && <details className={styles.disclosure}>
+        <summary>Resolved on GitHub ({resolvedCards.length})</summary>
+        <div className={styles.findingList}>{resolvedCards}</div>
+      </details>}
+    </div>
   </section>;
 }
 
