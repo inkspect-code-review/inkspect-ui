@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { parseHTML } from "linkedom";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ReviewFix } from "@inkspect/ui/components/review-fix";
 import { ReviewCostView } from "@inkspect/ui/components/review-cost";
@@ -124,6 +125,12 @@ test("finding resolution preserves the original report and distinguishes manual 
   value.finding_statuses = [{ status: "resolved", source: "github_thread" }];
   const github = renderToStaticMarkup(<ReviewReportView value={value} organizationId="workspace" />);
   assert.match(github, /Resolved on GitHub/);
+  const githubGroup = parseHTML(github).document.querySelector("#review-findings details:not(article details)");
+  assert.ok(githubGroup);
+  assert.equal(githubGroup.hasAttribute("open"), false);
+  assert.equal(githubGroup.querySelector("summary")?.textContent, "Resolved on GitHub (1)");
+  assert.ok(githubGroup.querySelector("article"));
+  assert.equal(parseHTML(manual).document.querySelector("#review-findings article")?.closest("details"), null);
   assert.doesNotMatch(github, /Mark resolved|Undo manual resolution|Verified AI fix/);
   value.finding_statuses = [{ status: "not_detected", source: "latest_review", reviewId: "latest", commit: "a".repeat(40) }];
   const absent = renderToStaticMarkup(<ReviewReportView value={value} organizationId="workspace" />);
@@ -292,13 +299,17 @@ test("PR conversation gives the opening post and every reply its own message car
     title: "Document the change", author: "sam", state: "merged", body: "### Summary", base: "main", head: "topic",
     additions: 3, deletions: 1, changedFiles: 1, url, checks: [], moreChecks: false, moreComments: false,
     comments: ["inkspectsi[bot]", "another[bot]"].map((author, i) => ({ id: i + 1, author, body: "Reply", createdAt: "2026-11-28T00:00:00Z" })),
-    inlineComments: [{ id: 1, author: "inkspectsi[bot]", body: "Check the return value", createdAt: "2026-11-27T00:00:00Z", path: "src/app.ts", line: 8 }],
+    inlineComments: [{ id: 1, author: "inkspectsi[bot]", body: "Check the return value", createdAt: "2026-11-27T00:00:00Z", path: "src/app.ts", line: 8, resolved: true }],
   }} />);
   assert.equal((html.match(/<article /g) || []).length, 4);
   const cards = html.match(/<li\b[\s\S]*?<\/li>/g) ?? [];
   assert.match(cards[1], /<img\b[^>]*src="\/brand\/inkspect-symbol-white\.svg"/);
   assert.match(cards[1], /#discussion_r1"><code>src\/app\.ts:8<\/code>/);
-  assert.match(cards[1], /Check the return value/);
+  const comment = parseHTML(cards[1]).document.querySelector("article details");
+  assert.ok(comment);
+  assert.equal(comment.hasAttribute("open"), false);
+  assert.equal(comment.querySelector("summary")?.textContent, "Resolved on GitHub");
+  assert.match(comment.textContent ?? "", /Check the return value/);
   assert.match(cards[2], /inkspect-symbol-white/);
   assert.doesNotMatch(cards[0] + cards[3], /inkspect-symbol/);
   assert.match(html, /Pull request description[\s\S]*<h3>Summary<\/h3>/);

@@ -5,6 +5,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { FindingRow } from "@inkspect/core/lib/findings";
 import { buildOverview } from "@inkspect/core/lib/review-overview";
 import { DashboardOverview, type InitialReviewOverview } from "../../../src/components/dashboard-overview";
 import { DashboardWidgetsProvider } from "../../../src/components/dashboard-edition";
@@ -110,6 +111,17 @@ test("read-only findings link to the originating review and display the status w
   assert.equal(document.querySelector('[data-status="open"]')?.textContent, "Open");
   assert.ok(document.querySelector("h4 a")?.getAttribute("href")?.includes(row.jobId));
   assert.equal(document.querySelector('button[aria-label^="Mark as resolved"]'), null);
+  const closed = { ...row, ordinal: 2, id: "F2", resolution: { status: "resolved", source: "github_thread" } as const };
+  const page = (rows: FindingRow[]) => parseHTML(renderToStaticMarkup(<FindingsTimeline organizationId="example" findings={rows} />)).document;
+  const mixed = page([closed, row]);
+  const group = mixed.querySelector("details");
+  assert.ok(group);
+  assert.equal(group.hasAttribute("open"), false);
+  assert.equal(group.querySelector("summary")?.textContent, "Resolved on GitHub (1)");
+  assert.equal(group.querySelectorAll("h4").length, 1);
+  assert.equal(mixed.querySelector('[data-finding-status="open"]')?.closest("details"), null);
+  assert.equal(page([row]).querySelector("details"), null);
+
 });
 
 test("findings links select the requested status and default to all history", () => {

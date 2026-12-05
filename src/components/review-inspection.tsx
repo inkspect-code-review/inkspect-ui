@@ -47,6 +47,9 @@ function ConversationCard({ author, body, description, authorBadge, date, href, 
   const stamp = date ? new Date(date) : undefined;
   const displayDate = stamp && Number.isFinite(stamp.getTime()) ? stamp : undefined;
   const isInkspectBot = author.toLowerCase() === "inkspectsi[bot]";
+  const content = <div className={styles.messageBody}>{body.trim()
+        ? <ChatMarkdown className={markdown.content} content={body} />
+        : <em>{description ? "No description provided." : "No comment text."}</em>}</div>;
   return <li className={styles.timelineItem}>
     <Avatar className={styles.avatar} aria-hidden="true">
       {isInkspectBot ? (
@@ -59,14 +62,13 @@ function ConversationCard({ author, body, description, authorBadge, date, href, 
     <article className={styles.messageCard} aria-label={description ? "Pull request description" : `Comment by ${author}`}>
       <header className={styles.messageHeader}>
         <strong>{author}</strong><span>{description ? "opened this pull request" : "commented"}</span>
-        {resolved && <span className={styles.authorBadge}>Resolved on GitHub</span>}
         {location && <a href={href}><code>{location}</code></a>}
         {displayDate && <a href={href}><time dateTime={date} title={displayDate.toLocaleString()}>{displayDate.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</time></a>}
         {authorBadge && <span className={styles.authorBadge}>Author</span>}
       </header>
-      <div className={styles.messageBody}>{body.trim()
-        ? <ChatMarkdown className={markdown.content} content={body} />
-        : <em>{description ? "No description provided." : "No comment text."}</em>}</div>
+      {resolved ? <details className={styles.resolvedComment}>
+        <summary>Resolved on GitHub</summary>{content}
+      </details> : content}
     </article>
   </li>;
 }

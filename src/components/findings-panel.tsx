@@ -186,11 +186,22 @@ export function FindingsTimeline({ findings, organizationId }: { findings: Findi
         <h3>{day.label}</h3>
         <span title="Findings shown in this group">{day.findings.length} {day.findings.length === 1 ? "finding" : "findings"}</span>
       </header>
-      <ul className={styles.results} aria-label={day.label}>
-        {day.findings.map(finding => <FindingItem key={findingKey(finding)} finding={finding} organizationId={organizationId} now={now} />)}
-      </ul>
+      <DayFindings findings={day.findings} label={day.label} organizationId={organizationId} now={now} />
     </li>)}
   </ol>;
+}
+
+function DayFindings({ findings, label, organizationId, now }: { findings: FindingRow[]; label: string; organizationId: string; now: Date }) {
+  const resolved = findings.filter(f => f.resolution?.source === "github_thread");
+  const visible = findings.filter(f => f.resolution?.source !== "github_thread");
+  const row = (finding: FindingRow) => <FindingItem key={findingKey(finding)} finding={finding} organizationId={organizationId} now={now} />;
+  return <>
+    {visible.length > 0 && <ul className={styles.results} aria-label={label}>{visible.map(row)}</ul>}
+    {resolved.length > 0 && <details className={styles.resolvedGroup}>
+      <summary>Resolved on GitHub ({resolved.length})</summary>
+      <ul className={styles.results} aria-label={`Resolved findings for ${label}`}>{resolved.map(row)}</ul>
+    </details>}
+  </>;
 }
 
 function findingKey(finding: FindingRow) {
