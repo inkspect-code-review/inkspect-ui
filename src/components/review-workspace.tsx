@@ -8,13 +8,14 @@ import { productFetch } from "@inkspect/core/lib/api-client";
 import { reportBrowserError } from "@inkspect/core/lib/diagnostics/client";
 
 import Link from "next/link";
-import { Dialog } from "radix-ui";
+import { Dialog, Tabs } from "radix-ui";
+import { PullRequestPanel, CodePanel } from "./review-inspection";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { OpenPull, ReportResponse, ReviewJob, ReviewRepository } from "@inkspect/core/lib/review-types";
 import { subscribeReviews, type LiveState } from "@inkspect/core/lib/review-realtime";
 import { reviewAction } from "@inkspect/core/lib/review-action";
-import { newestReviews, selectedReviewId, reviewsWithLinkedJob, summarizeOpenFindings } from "@inkspect/core/lib/review-history";
-import { GitPullRequest, Plus, ArrowUpRight, X } from "lucide-react";
+import { newestReviews, reviewHistoryPageSize, reviewsWithLinkedJob, summarizeOpenFindings } from "@inkspect/core/lib/review-history";
+import { GitPullRequest, GitMerge, GitPullRequestClosed, GitPullRequestDraft, Plus, ArrowUpRight, X } from "lucide-react";
 import { ReviewActivity } from "./review-activity";
 import { ReviewCostView } from "./review-cost";
 import { ReviewFix } from "./review-fix";
@@ -24,7 +25,7 @@ import { SearchableSelect } from "./ui/searchable-select";
 import { subscribeFindingStatusChanges } from "@inkspect/core/lib/finding-status-events";
 import { Skeleton } from "./ui/skeleton";
 
-import { historyEntries, readHistoryPages, type AdditionalHistory, type HistoryEntry } from "./review-history-list";
+import { HistoryFeed, historyEntries, readHistoryPages, type AdditionalHistory, type HistoryEntry } from "./review-history-list";
 
 export type { AdditionalHistory } from "./review-history-list";
 
@@ -40,15 +41,23 @@ export function ReviewWorkspace({ organizationId, initialRepositories, additiona
   const [page, setPage] = useState(1), [hasMore, setHasMore] = useState(false);
   const [loadedRepository, setLoadedRepository] = useState(-1);
   const [reviews, setReviews] = useState<ReviewJob[]>([]), [selectedId, setSelectedId] = useState("");
-  const [extraPage, setExtraPage] = useState(1);
-  const [extra, setExtra] = useState<{ repository: number; pages: HistoryEntry[][]; hasMore: boolean }>({ repository: -1, pages: [], hasMore: false });
-  const [extraError, setExtraError] = useState("");
-  const extraReady = !additionalHistory || extra.repository === repository || !!extraError;
-  const visibleReviews = historyEntries(loadedRepository === repository ? reviews : [], extra.repository === repository ? extra.pages.flat() : []);
+  const [additionalRows, setAdditionalRows] = useState<HistoryEntry[]>([]);
+  const [historyLimit, setHistoryLimit] = useState(reviewHistoryPageSize);
+  const [moreHistory, setMoreHistory] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+  const loadOlder = useRef<(() => void) | null>(null);
+  const retryHistory = useRef<(() => void) | null>(null);
+  const historyNav = useRef<HTMLElement>(null), moreButton = useRef<HTMLButtonElement>(null);
+  const entries = historyEntries(reviews, additionalRows);
+
   const [linkedExtra, setLinkedExtra] = useState(additionalHistory?.linkedId);
-  const activeId = visibleReviews.some(row => row.id === selectedId) ? selectedId : linkedExtra || visibleReviews[0]?.id;
+  const activeId = entries.some(row => row.id === selectedId) ? selectedId : linkedExtra || entries[0]?.id;
+  const visibleReviews = entries.slice(0, historyLimit);
+  const pinned = entries.find(row => row.id === activeId);
+  if (pinned && !visibleReviews.includes(pinned)) visibleReviews.push(pinned);
   const nativeSelected = loadedRepository === repository && reviews.some(row => row.job.id === activeId);
-  const extraSelected = additionalHistory && !nativeSelected && activeId && (activeId === linkedExtra || (extra.repository === repository && extra.pages.some(rows => rows.some(row => row.id === activeId))));
+  const extraSelected = additionalHistory && !nativeSelected && activeId && (activeId === linkedExtra || additionalRows.some(row => row.id === activeId));
   const [report, setReport] = useState<{ jobId: string; value: ReportResponse } | null>(null);
   const [findingStatusRevision, setFindingStatusRevision] = useState(0);
   useEffect(() => subscribeFindingStatusChanges(organizationId, () => setFindingStatusRevision(value => value + 1)), [organizationId]);
@@ -129,12 +138,12 @@ export function ReviewWorkspace({ organizationId, initialRepositories, additiona
     const controller = new AbortController();
     Promise.all([
       scopedRequest("configuration", {}, undefined, controller.signal),
-      composerNeedsHistory ? scopedRequest("jobs", {}, undefined, controller.signal) : undefined,
+      scopedRequest("jobs", {}, undefined, controller.signal),
     ]).then(([value, history]) => {
       if (!controller.signal.aborted) { setConfiguration({ repository: activeRepository, mode: value.execution_mode, activity: value.activity_available === true, credentialId: value.byok_credential_id || "", composerJobs: history?.reviews }); }
     }).catch(error => { reportBrowserError("browser.review.configuration", error); if (!controller.signal.aborted) setError(error.message); });
     return () => controller.abort();
-  }, [composing, activeRepository, scopedRequest, refresh, composerNeedsHistory]);
+  }, [composing, activeRepository, scopedRequest, refresh]);
  const [activityRevision,setActivityRevision]=useState(0);
   useEffect(() => {
     if (!channel) return;
@@ -144,61 +153,97 @@ export function ReviewWorkspace({ organizationId, initialRepositories, additiona
   }, [channel, organizationId]);
   useEffect(() => {
     if (!repositoriesReady) return;
-    let controller: AbortController | undefined, timer: ReturnType<typeof setTimeout>;
-    let stopped = false, busy = false, queued = false;
-    const load = async () => {
-      if (stopped) return;
-      if (busy) { queued = true; return; }
-      busy = true; clearTimeout(timer);
-      controller = new AbortController();
-      try {
-        const value = additionalHistory && (!additionalHistory.connected || !nativeRepo) ? { reviews: [] } : await request(repository ? "jobs" : "history", {}, undefined, controller.signal);
-        const linked = linkedReview.current && linkedReview.current.jobId !== additionalHistory?.linkedId && (!repository || repository === linkedReview.current.repositoryId) ? linkedReview.current : null;
-        const sorted = await reviewsWithLinkedJob(value.reviews, linked, () => request("job", { jobId: linked!.jobId, repositoryId: String(linked!.repositoryId) }, undefined, controller!.signal));
-        if (!stopped) {
-          setHistoryWarning(value.unavailable_repositories ? `${value.unavailable_repositories} repositories could not be loaded. Showing available reviews.` : "");
-          setLoadedRepository(repository); setReviews(sorted);
-          const requested = linkedJob.current;
-          setSelectedId(id => additionalHistory ? requested || id : selectedReviewId(sorted, id, requested));
-          if (requested && (additionalHistory || sorted.some(row => row.job.id === requested))) linkedJob.current = null;
-        }
-      } catch (error) { reportBrowserError("browser.review.workspace", error); if (!stopped && !controller.signal.aborted) {
-          setError((error as Error).message);
-          if (additionalHistory) setLoadedRepository(repository);
-        } }
-      busy = false;
-      if (!stopped) { timer = setTimeout(load, queued ? 1000 : 30_000); queued = false; }
-    };
-    refreshJobs.current = () => { void load(); };
-    void load(); return () => { stopped = true; refreshJobs.current = null; clearTimeout(timer); controller?.abort(); };
-  }, [request, repository, repositoriesReady, additionalHistory, nativeRepo]);
-  useEffect(() => {
-    if (!additionalHistory || !repositoriesReady) return;
     const controller = new AbortController();
+    const { signal } = controller;
     let timer: ReturnType<typeof setTimeout>;
-    async function load() {
+    let busy = false, queued = false, limit = reviewHistoryPageSize;
+    let unavailable = 0;
+    let headIds = new Set<string>();
+    const native = new HistoryFeed<ReviewJob, string>(row => row.job.id, async before => {
+      if (additionalHistory && (!additionalHistory.connected || !nativeRepo)) return { rows: [], next: null };
+      const value = await request("history", { paged: "1", ...(before ? { before } : {}) }, undefined, signal);
+      unavailable = value.unavailable_repositories || 0;
+      if (!before) headIds = new Set(value.reviews.map((row: ReviewJob) => row.job.id));
+      return { rows: value.reviews, next: value.nextCursor ?? null };
+    });
+    let savedPageCount = 1;
+    const saved = new HistoryFeed<HistoryEntry, number>(row => row.id, async cursor => {
+      if (!additionalHistory) return { rows: [], next: null };
+      if (cursor === null) {
+        const { pages, hasMore } = await readHistoryPages(additionalHistory.read, repository, savedPageCount, signal);
+        savedPageCount = pages.length;
+        return { rows: pages.flat(), next: hasMore ? savedPageCount + 1 : null };
+      }
+      const value = await additionalHistory.read(repository, cursor, signal);
+      savedPageCount = cursor;
+      return { rows: value.entries, next: value.hasMore ? cursor + 1 : null };
+    });
+    async function load(older = false) {
+      if (signal.aborted) return;
+      if (busy) { if (!older) queued = true; return; }
+      busy = true;
+      clearTimeout(timer);
+      setLoadingHistory(true);
+      const target = older ? limit + reviewHistoryPageSize : limit;
       try {
-        const { pages, hasMore } = await readHistoryPages(additionalHistory!.read, repository, extraPage, controller.signal);
-        if (controller.signal.aborted) return;
-        setExtra({ repository, pages, hasMore });
-        if (pages.length < extraPage) setExtraPage(pages.length);
-        setExtraError("");
-      } catch {
-        if (!controller.signal.aborted) setExtraError("Could not load additional reviews.");
+        const results = await Promise.allSettled([native.load(older, target), saved.load(older, target, true)]);
+        if (signal.aborted) return;
+        const failure = results.find(result => result.status === "rejected");
+        if (failure?.status === "rejected") {
+          setHistoryError(failure.reason instanceof Error ? failure.reason.message : "Could not load reviews.");
+        } else {
+          setHistoryError("");
+          limit = target;
+        }
+        retryHistory.current = () => { void load(older); };
+        const linked = linkedReview.current && linkedReview.current.jobId !== additionalHistory?.linkedId && (!repository || repository === linkedReview.current.repositoryId) ? linkedReview.current : null;
+        const rows = linked && !older && !headIds.has(linked.jobId) ? native.rows.filter(row => row.job.id !== linked.jobId) : native.rows;
+        const sorted = await reviewsWithLinkedJob(rows, linked, async () => {
+          const fresh = await request("job", { history: "1", jobId: linked!.jobId, repositoryId: String(linked!.repositoryId) }, undefined, signal);
+          native.rows = native.rows.map(row => row.job.id === fresh.job.id ? fresh : row);
+          return fresh;
+        }).catch(error => {
+          if (!signal.aborted) setHistoryError(error.message || "Could not load the linked review.");
+          return newestReviews(native.rows);
+        });
+        if (signal.aborted) return;
+        setReviews(sorted);
+        setAdditionalRows(saved.rows);
+        setLoadedRepository(repository);
+        setHistoryLimit(limit);
+        setMoreHistory(native.next !== null || saved.next !== null || historyEntries(native.rows, saved.rows).length > limit);
+        setHistoryWarning(unavailable ? `${unavailable} repositories could not be loaded. Showing available reviews.` : "");
+        if (linkedJob.current && (sorted.some(row => row.job.id === linkedJob.current) || saved.rows.some(row => row.id === linkedJob.current) || linkedJob.current === additionalHistory?.linkedId)) {
+          setSelectedId(linkedJob.current);
+          linkedJob.current = null;
+        }
+      } catch (error) {
+        if (!signal.aborted) {
+          setHistoryError(error instanceof Error ? error.message : "Could not load reviews.");
+          setLoadedRepository(repository);
+        }
       } finally {
-        if (!controller.signal.aborted) timer = setTimeout(load, 30_000);
+        busy = false;
+        if (!signal.aborted) {
+          setLoadingHistory(false);
+          timer = setTimeout(() => void load(), queued ? 1000 : 30_000);
+          queued = false;
+        }
       }
     }
+    refreshJobs.current = () => void load();
+    loadOlder.current = () => void load(true);
+    retryHistory.current = refreshJobs.current;
     void load();
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [additionalHistory, repository, repositoriesReady, extraPage, refresh, revision]);
+    return () => { controller.abort(); clearTimeout(timer); refreshJobs.current = null; loadOlder.current = null; retryHistory.current = null; };
+  }, [request, repository, repositoriesReady, additionalHistory, nativeRepo]);
   useEffect(() => { refreshJobs.current?.(); }, [revision, findingStatusRevision]);
   useEffect(() => {
     const controller = new AbortController();
     Promise.resolve().then(() => { if (!controller.signal.aborted) setReport(current => current?.jobId === selected?.job.id ? current : null); });
-    if (extraReady && selected?.job.status === "completed") detailRequest("report", { jobId: selected.job.id }, undefined, controller.signal).then(value => { if (!controller.signal.aborted) setReport({ jobId: selected.job.id, value }); }).catch((error) => { reportBrowserError("browser.review.workspace", error); if (!controller.signal.aborted) setError(error.message); });
+    if (selected?.job.status === "completed") detailRequest("report", { jobId: selected.job.id }, undefined, controller.signal).then(value => { if (!controller.signal.aborted) setReport({ jobId: selected.job.id, value }); }).catch((error) => { reportBrowserError("browser.review.workspace", error); if (!controller.signal.aborted) setError(error.message); });
     return () => controller.abort();
-  }, [selected?.job.id, selected?.job.status, detailRequest, findingStatusRevision, revision, extraReady]);
+  }, [selected?.job.id, selected?.job.status, detailRequest, findingStatusRevision, revision]);
   const [confirming,setConfirming] = useState(false);
   const confirmation = confirmReview?.(activeRepository);
   const pull = pulls.find((p) => p.number === pullNumber);
@@ -208,7 +253,13 @@ export function ReviewWorkspace({ organizationId, initialRepositories, additiona
   const historyReady = loadedRepository === repository && configuration?.repository === activeRepository && activeRepository > 0;
   async function start(confirmed = false) {
     if (!pull || pull.draft || mutation.current || pullsLoading || !historyReady) return;
-    if (action.kind === "view" && !repeatOf) { if (composerNeedsHistory) setRepository(activeRepository); setSelectedId(action.jobId); setComposing(false); return; }
+    if (action.kind === "view" && !repeatOf) { const existing = configuration?.composerJobs?.find(row => row.job.id === action.jobId);
+      if (existing) {
+        linkedReview.current = { jobId: action.jobId, repositoryId: activeRepository };
+        setReviews(rows => newestReviews([existing, ...rows.filter(row => row.job.id !== action.jobId)]));
+      }
+      if (composerNeedsHistory) setRepository(activeRepository);
+      setSelectedId(action.jobId); setComposing(false); return; }
     if (confirmation && !confirmed) { setConfirming(true); return; }
     await submitReview(activeRepository, pull, action.kind === "retry" ? action.jobId : undefined, confirmed, repeatOf);
     setConfirming(false);
@@ -230,6 +281,8 @@ export function ReviewWorkspace({ organizationId, initialRepositories, additiona
     finally { mutation.current = false; if (mounted.current) setPending(false); }
   }
   const selectedRepositoryConnected = !!selected && repositories.some(repo => String(repo.id) === selected.snapshot.repository_id);
+  const inspectionQuery = selectedRepositoryConnected && selected ? new URLSearchParams({ organizationId, repositoryId: selected.snapshot.repository_id, jobId: selected.job.id }) : null;
+  const inspection = inspectionQuery ? { pull: `/api/reviews?${inspectionQuery}&action=pull-request`, code: `/api/reviews?${inspectionQuery}&action=code` } : undefined;
   const composerTrigger = useRef<HTMLButtonElement | null>(null);
   const openComposer = (event: React.MouseEvent<HTMLButtonElement>) => {
     composerTrigger.current = event.currentTarget;
@@ -261,31 +314,40 @@ export function ReviewWorkspace({ organizationId, initialRepositories, additiona
       : <ReviewCostView cost={selected.billing_usage?.provider_cost} />)}
   </div> : null;
   const actionRepository = ReviewRepositoryAction && repositories.find(repo => repo.id === (repository || Number(selected?.snapshot.repository_id)));
-  const detailLoading = loading || !repositoriesReady || loadedRepository !== repository || !extraReady;
+  const detailLoading = loading || !repositoriesReady || loadedRepository !== repository;
+  useEffect(() => {
+    if (detailLoading || loadingHistory || historyError || !moreHistory || !moreButton.current || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) loadOlder.current?.();
+    }, { root: historyNav.current, rootMargin: "0px 0px 120px" });
+    observer.observe(moreButton.current);
+    return () => observer.disconnect();
+  }, [detailLoading, loadingHistory, historyError, moreHistory, historyLimit]);
   return <section className={styles.workspace} aria-label="Reviews workspace">
     <aside className={styles.listPane} aria-label="Repositories and reviews">
       <div className={styles.listHeading}><h1>Reviews</h1><button className={styles.iconButton} aria-label="Start a new review" title="Start a new review" disabled={detailLoading || !repositories.length || pending} aria-haspopup="dialog" onClick={openComposer}><Plus size={17} /></button></div>
       <div className={styles.repositoryPicker}>
         <label htmlFor="review-repository">Repository</label>
-        <SearchableSelect id="review-repository" label="Repository" value={String(repository)} disabled={loading || pending}
+        <SearchableSelect wide id="review-repository" label="Repository" value={String(repository)} disabled={loading || pending}
           placeholder={loading ? "Loading repositories…" : "Choose a repository"} searchPlaceholder="Search repositories…" emptyMessage="No matching repositories."
           options={[{ value: "0", label: "All repositories" }, ...historyOptions.map(repo => ({ value: String(repo.id), label: `${repo.full_name}${repo.archived ? " (Disconnected)" : ""}` }))]}
-          onValueChange={value => { if (Number(value) === repository) return; linkedJob.current = null; linkedReview.current = null; setRepository(Number(value)); setLinkedExtra(undefined); setExtraPage(1); setExtraError(""); setPage(1); setPulls([]); setPullNumber(0); setHasMore(false); setSelectedId(""); setLoadedRepository(-1); setReviews([]); setReport(null); setComposing(false); setError(""); }} />
+          onValueChange={value => { if (Number(value) === repository) return; setRepository(Number(value)); setLinkedExtra(undefined); setHistoryLimit(reviewHistoryPageSize); setMoreHistory(false); setHistoryError(""); setAdditionalRows([]); linkedReview.current = null; linkedJob.current = null; if (historyNav.current) historyNav.current.scrollTop = 0; setPage(1); setPulls([]); setPullNumber(0); setHasMore(false); setSelectedId(""); setLoadedRepository(-1); setReviews([]); setReport(null); setComposing(false); setError(""); }} />
       </div>
       <div className={styles.historyHeading}><h2>Review history</h2><span>Newest first</span></div>
-      <Notification tone="info" message={historyWarning || extraError} action={extraError ? { label: "Retry", onClick: () => setRefresh(v => v + 1) } : undefined} />
-      <nav className={styles.history} aria-label="Review history" aria-busy={detailLoading}>
-        {detailLoading ? <p>Loading reviews…</p> : !visibleReviews.length ? <p>{historySupplement ? "No workspace reviews yet." : "No reviews yet. Start with an open pull request."}</p> : <ol>{visibleReviews.map((row, index) => {
+      <Notification tone="info" message={historyError || historyWarning} action={historyError ? { label: "Retry", onClick: () => retryHistory.current?.() } : undefined} />
+      <nav ref={historyNav} className={styles.history} aria-label="Review history" aria-busy={detailLoading || loadingHistory}>
+        {detailLoading ? <p>Loading reviews…</p> : !visibleReviews.length ? <p>{historyError ? "Review history is unavailable." : historySupplement ? "No workspace reviews yet." : "No reviews yet. Start with an open pull request."}</p> : <ol>{visibleReviews.map((row, index) => {
           const summary = row.summary;
+          const Icon = row.pullState === "merged" ? GitMerge : row.pullState === "closed" ? GitPullRequestClosed : row.pullState === "draft" ? GitPullRequestDraft : GitPullRequest;
           return <li key={row.id}>
-          <button aria-current={row.id === activeId ? "true" : undefined} data-findings-tone={summary?.open ? summary.urgent ? "danger" : "warning" : undefined} onClick={() => { linkedJob.current = null; setSelectedId(row.id); setLinkedExtra(undefined); setComposing(false); }}>
-            <span className={styles.historyTitle}><GitPullRequest size={15} /><strong>PR #{row.number}</strong>{index === 0 && <small>Latest</small>}</span>
+          <button aria-current={row.id === activeId ? "true" : undefined} data-findings-tone={summary?.open ? summary.urgent ? "danger" : "warning" : undefined} onClick={() => { linkedJob.current = null; setSelectedId(row.id); linkedReview.current = reviews.some(review => review.job.id === row.id) ? { jobId: row.id, repositoryId: row.repositoryId } : null; setLinkedExtra(undefined); setComposing(false); }}>
+            <span className={styles.historyTitle}><span className={styles.pullIcon} data-state={row.pullState} role="img" aria-label={row.pullState ? `Pull request ${row.pullState}` : "Pull request"} title={row.pullState}><Icon size={15} /></span><strong>PR #{row.number}</strong>{row.pullState === "merged" && <span className={styles.mergedLabel}>Merged</span>}{index === 0 && <small>Latest</small>}</span>
             <span className={styles.historySubtitle}>{!repository && <span className={styles.historyRepository}>{row.repositoryName || historyOptions.find(repo => repo.id === row.repositoryId)?.full_name || "Repository"}</span>}{pulls.find(item => item.number === Number(row.number) && row.repositoryId === activeRepository)?.title || `Commit ${row.head.slice(0, 7)}`}</span>
             <span className={styles.historyMeta}><span className={styles.status} data-status={row.status}>{row.status.replaceAll("_", " ")}</span><time dateTime={row.createdAt} title={new Date(row.createdAt).toLocaleString()}>{new Date(row.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })} {new Date(row.createdAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</time></span>
             {!!summary?.open && <span className={styles.historyFindings}>{summary.open} open {summary.open === 1 ? "finding" : "findings"}</span>}
           </button>
         </li>; })}</ol>}
-        {extra.repository === repository && extra.hasMore && <button disabled={extraPage > extra.pages.length} onClick={() => setExtraPage(n => n + 1)}>Load more reviews</button>}
+        {!detailLoading && moreHistory && <button ref={moreButton} disabled={loadingHistory} onClick={() => loadOlder.current?.()}>{loadingHistory ? "Loading reviews…" : "Load more reviews"}</button>}
         {historySupplement?.(repository)}
       </nav>
       <footer className={styles.sidebarFooter}><span className={styles.live} data-live={live === "live"} role="status">{live === "live" ? "Live updates" : "Checking for updates"}</span><Link href="/dashboard?view=repositories">Manage repositories <ArrowUpRight size={13} /></Link></footer>
@@ -295,7 +357,7 @@ export function ReviewWorkspace({ organizationId, initialRepositories, additiona
         {ReviewRepositoryAction && actionRepository && <ReviewRepositoryAction key={actionRepository.id} repositoryId={actionRepository.id} repositoryName={actionRepository.full_name} />}
       </div>{!detailLoading && <button aria-haspopup="dialog" onClick={openComposer} disabled={!repositories.length || pending}><Plus size={14} />New review</button>}</header>
       <Notification tone="error" message={error} action={{ label: "Retry loading reviews", onClick: () => { setError(""); setRefresh(v => v + 1); setRevision(v => v + 1); } }} />
-      {detailLoading && (!linkedExtra || !repositoriesReady || loadedRepository !== repository) ? !error && <ReviewSkeleton /> : <>
+      {detailLoading && (!linkedExtra || (additionalHistory?.connected && (!repositoriesReady || loadedRepository !== repository))) ? !error && <ReviewSkeleton /> : <>
       <Dialog.Root open={composing} onOpenChange={open => { if (!pending) setComposing(open); }}>
         <Dialog.Portal><Dialog.Overlay className={styles.composerOverlay} />
         <Dialog.Content id="review-composer" className={styles.composer} aria-busy={pending} onCloseAutoFocus={event => {
@@ -324,10 +386,10 @@ export function ReviewWorkspace({ organizationId, initialRepositories, additiona
         </Dialog.Content></Dialog.Portal>
       </Dialog.Root>
       <div className={styles.detail}>
-        {extraSelected && activeId ? additionalHistory.detail(activeId, repository) : !selected ? <div className={styles.empty}><GitPullRequest size={28} /><h2>Your next review starts here</h2><p>{repositories.length ? "Choose a review from the sidebar, or review an open pull request." : "Connect a repository to start reviewing pull requests."}</p>{repositories.length ? <button className={styles.primary} aria-haspopup="dialog" onClick={openComposer}>Start a review</button> : <Link href="/dashboard?view=integrations">Connect GitHub</Link>}</div> : <>
+        {extraSelected && activeId ? additionalHistory.detail(activeId, repository, pinned?.pullState) : !selected ? <div className={styles.empty}><GitPullRequest size={28} /><h2>Your next review starts here</h2><p>{repositories.length ? "Choose a review from the sidebar, or review an open pull request." : "Connect a repository to start reviewing pull requests."}</p>{repositories.length ? <button className={styles.primary} aria-haspopup="dialog" onClick={openComposer}>Start a review</button> : <Link href="/dashboard?view=integrations">Connect GitHub</Link>}</div> : <>
           <header className={styles.jobHeading}><div><div className={styles.jobTitle}><h2><ReviewPullTitle title={savedTitle} organizationId={selectedRepositoryConnected ? organizationId : undefined} repositoryId={selected.snapshot.repository_id} number={selected.snapshot.url.match(/\/pull\/([1-9]\d*)$/)?.[1]} fallback={`Pull request #${selected.snapshot.url.split("/").at(-1)}`} /></h2><span className={styles.status} data-status={selected.job.status}>{selected.job.status.replaceAll("_", " ")}</span></div><div className={styles.jobMeta}><a href={selected.snapshot.url} target="_blank" rel="noreferrer">PR #{selected.snapshot.url.split("/").at(-1)} <ArrowUpRight size={12} /></a><time dateTime={selected.job.created_at}>{new Date(selected.job.created_at).toLocaleString()}</time><code title={selected.snapshot.head}>{selected.snapshot.head.slice(0, 7)}</code></div></div>{!terminal(selected.job.status) && <button disabled={pending || selected.job.cancel_requested} onClick={cancel}>{selected.job.cancel_requested ? "Cancelling…" : "Cancel review"}</button>}</header>
           {!selectedRepositoryConnected && <p className={styles.notice}>This repository is no longer connected. Your saved review is available to read.</p>}
-          {selected.job.status === "completed" ? report?.jobId === selected.job.id ? <ReviewReportView key={selected.job.id} organizationId={organizationId} value={report.value} details={runDetails} fix={selectedRepositoryConnected ? <ReviewFix key={selected.job.id} openFindingCount={selected.finding_summary?.open ?? summarizeOpenFindings(report.value.report.findings, report.value.finding_statuses).open} jobId={selected.job.id} pullUrl={selected.snapshot.url} request={detailRequest} onReviewLatest={reviewLatest} /> : undefined} /> : <ReviewSkeleton heading={false} /> : <div className={styles.runState}><h3>{selected.job.status === "failed" ? "Review could not finish" : selected.job.status === "cancelled" ? "Review cancelled" : selected.job.status === "paused" ? "Review paused" : selected.job.status === "running" ? "Review in progress" : "Review queued"}</h3><p>{selected.job.status === "paused" ? edition.reviewPausedMessage : pausedAhead ? `Waiting for the paused review of PR #${pausedAhead.snapshot.url.split("/").at(-1)} to resume.` : selected.job.status === "queued" ? "Waiting for a review worker to start." : terminal(selected.job.status) ? "Start a new review of this pull request when you’re ready to try again." : "You can leave this page. The review continues in the background."}</p><Notification tone="error" message={selected.error_message} notificationKey={selected.job.id} />
+          {selected.job.status === "completed" ? report?.jobId === selected.job.id ? <ReviewReportView pullState={selected.pull_state} key={selected.job.id} organizationId={organizationId} inspection={inspection} value={report.value} details={runDetails} fix={selectedRepositoryConnected ? <ReviewFix key={selected.job.id} openFindingCount={selected.finding_summary?.open ?? summarizeOpenFindings(report.value.report.findings, report.value.finding_statuses).open} jobId={selected.job.id} pullUrl={selected.snapshot.url} request={detailRequest} onReviewLatest={reviewLatest} /> : undefined} /> : <ReviewSkeleton heading={false} /> : <div className={styles.runState}><h3>{selected.job.status === "failed" ? "Review could not finish" : selected.job.status === "cancelled" ? "Review cancelled" : selected.job.status === "paused" ? "Review paused" : selected.job.status === "running" ? "Review in progress" : "Review queued"}</h3><p>{selected.job.status === "paused" ? edition.reviewPausedMessage : pausedAhead ? `Waiting for the paused review of PR #${pausedAhead.snapshot.url.split("/").at(-1)} to resume.` : selected.job.status === "queued" ? "Waiting for a review worker to start." : terminal(selected.job.status) ? "Start a new review of this pull request when you’re ready to try again." : "You can leave this page. The review continues in the background."}</p><Notification tone="error" message={selected.error_message} notificationKey={selected.job.id} />
             {terminal(selected.job.status) && selectedRepositoryConnected && Number.isSafeInteger(selectedPullNumber) && (
               <ConfirmationDialog key={selected.job.id} open={retryJobId === selected.job.id} onOpenChange={open => setRetryJobId(open ? selected.job.id : null)}
                 title={`Retry review for PR #${selectedPullNumber}?`} confirmLabel="Start review" busy={pending}
@@ -339,7 +401,16 @@ export function ReviewWorkspace({ organizationId, initialRepositories, additiona
                   if (mounted.current) setRetryJobId(null);
                 }} />
             )}</div>}
-          {selected.job.status !== "completed" && runDetails}
+          {selected.job.status !== "completed" && (inspection ? <Tabs.Root key={selected.job.id} defaultValue="details">
+            <Tabs.List aria-label="Review sections" className={styles.reportTabs}>
+              <Tabs.Trigger className={styles.reportTab} value="details">Details</Tabs.Trigger>
+              <Tabs.Trigger className={styles.reportTab} value="pull">Pull request</Tabs.Trigger>
+              <Tabs.Trigger className={styles.reportTab} value="code">Code</Tabs.Trigger>
+            </Tabs.List>
+            <Tabs.Content value="details">{runDetails}</Tabs.Content>
+            <Tabs.Content data-wide-panel="" className={styles.tabPanel} value="pull"><PullRequestPanel endpoint={inspection.pull} /></Tabs.Content>
+            <Tabs.Content data-wide-panel="" className={styles.tabPanel} value="code"><CodePanel endpoint={inspection.code} findings={[]} /></Tabs.Content>
+          </Tabs.Root> : runDetails)}
         </>}
       </div>
       </>}

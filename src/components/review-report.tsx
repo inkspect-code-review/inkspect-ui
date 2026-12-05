@@ -1,4 +1,7 @@
 "use client";
+import { PullRequestPanel, CodePanel, type InspectionEndpoints } from "./review-inspection";
+import { GitMerge, GitPullRequestClosed } from "lucide-react";
+import type { PullState } from "@inkspect/core/lib/review-pull";
 import { Notification } from "./notification-toast";
 import { reportBrowserError } from "@inkspect/core/lib/diagnostics/client";
 
@@ -27,7 +30,7 @@ export type SavedReport = Pick<ReviewReport, "summary" | "scores" | "change_alig
 };
 type DisplayValue = ReportResponse | {
   report: SavedReport;
-  freshness_check?: undefined; finding_statuses?: undefined; fix_prompt?: undefined;
+  freshness_check?: undefined; finding_statuses?: (NonNullable<ReportResponse["finding_statuses"]>[number] | null)[]; fix_prompt?: undefined;
 };
 
 function CopyPromptButton({ value, label = "Copy", ariaLabel, className, successMessage = "Fix prompt copied to clipboard.", onFailure, onSuccess }: { value: string; label?: string; ariaLabel: string; className?: string; successMessage?: string; onFailure: () => void; onSuccess?: () => void }) {
@@ -125,11 +128,11 @@ function Findings({ value, organizationId }: { value: DisplayValue; organization
   return <section id="review-findings" className={styles.reportSection} aria-labelledby="review-findings-title">
     <div className={styles.sectionHeading}><h3 id="review-findings-title">Findings <span className={styles.findingCount}>{r.findings.length}</span></h3>{"finding_prompts" in value && r.findings.length > 0 && <CopyPromptButton value={allPrompts} label="Copy fix prompts" ariaLabel="Copy fix prompts for all findings" onFailure={() => setCopyFailed(true)} onSuccess={() => setCopyFailed(false)} />}</div>
     {copyFailed && <div className={styles.copyFallback}><textarea aria-label="All finding fix prompts" readOnly value={allPrompts} rows={6} onFocus={event => event.currentTarget.select()} /></div>}
-    {!r.findings.length && <p className={styles.muted}>No findings on the reviewed changes. Check the Verification tab before merging.</p>}
+    {!r.findings.length && <p className={styles.muted}>No findings on the reviewed changes. See the Verification tab for coverage.</p>}
     <div className={styles.findingList}>{r.findings.map((f, index) => <article key={`${f.id}:${index}`} className={styles.finding} data-finding-status={value.finding_statuses?.[index]?.status}>
       <header><span className={styles.severity} data-severity={f.severity}>{f.severity}</span><h4>{f.title}</h4>{f.advisory && <span className={styles.badge}>Advisory</span>}</header>
       {f.location && <code className={styles.findingLocation}>{f.location.path}{f.location.start_line && `:${f.location.start_line}`}{f.location.end_line && f.location.end_line !== f.location.start_line ? `–${f.location.end_line}` : ""}</code>}
-      <FindingStatusControl value={value.finding_statuses?.[index]} organizationId={organizationId} repositoryId={Number(r.run.target.repository_id)} jobId={r.run.id} ordinal={index + 1} findingId={f.id} title={f.title} />
+      <FindingStatusControl value={value.finding_statuses?.[index] ?? undefined} organizationId={organizationId} repositoryId={Number(r.run.target.repository_id)} jobId={r.run.id} ordinal={index + 1} findingId={f.id} title={f.title} />
       <p>{f.reason}</p>
       <details className={styles.findingDetail}><summary>Suggested fix & verification</summary><dl><dt>Suggested fix</dt><dd>{f.suggestion}</dd><dt>How to verify</dt><dd>{f.verification}</dd></dl><EvidenceLinks ids={f.evidence_ids} /></details>
       {"finding_prompts" in value && findingFixPrompt(value, f.id).trim() && <FixPrompt value={findingFixPrompt(value, f.id)} label="AI fix prompt" />}
@@ -148,9 +151,17 @@ function Evidence({ report: r }: { report: SavedReport }) {
   </section>;
 }
 
-export function ReviewReportView({ value, details, fix, organizationId }: { value: DisplayValue; details?: ReactNode; fix?: ReactNode; organizationId?: string }) {
+export function ReviewReportView({ value, details, fix, organizationId, inspection, pullState }: { pullState?: PullState; inspection?: InspectionEndpoints; value: DisplayValue; details?: ReactNode; fix?: ReactNode; organizationId?: string }) {
   const r: SavedReport = value.report;
+  const terminal = pullState === "merged" || pullState === "closed";
+  const verdict = r.decision ? decisions[r.decision] : "Review completed";
+  const historicalWarning = terminal && (r.decision === "needs_changes" || r.decision === "needs_evidence");
   const [tab, setTab] = useState("overview");
+  const [visitedCode, setVisitedCode] = useState(false);
+  const chooseTab = (next: string) => {
+    if (next === "code") setVisitedCode(true);
+    setTab(next);
+  };
   const openEvidence = (id: string) => {
     setTab("verification");
     requestAnimationFrame(() => {
@@ -166,10 +177,11 @@ export function ReviewReportView({ value, details, fix, organizationId }: { valu
     {(r.run.coverage_complete === false || r.run.status !== "completed") && <p className={styles.notice}>Coverage is incomplete. Some areas could not be fully reviewed.</p>}
     <EvidenceNavigation.Provider value={openEvidence}>
     {r.findings.length > 0 && fix}
-    <Tabs.Root value={tab} onValueChange={setTab}>
+    <Tabs.Root value={tab} onValueChange={chooseTab}>
       <Tabs.List className={styles.reportTabs} aria-label="Review sections">
         <Tabs.Trigger className={styles.reportTab} value="overview">Overview</Tabs.Trigger>
         <Tabs.Trigger className={styles.reportTab} value="findings">Findings <span>{r.findings.length}</span></Tabs.Trigger>
+        {inspection && <><Tabs.Trigger className={styles.reportTab} value="pull">Pull request</Tabs.Trigger><Tabs.Trigger className={styles.reportTab} value="code">Code</Tabs.Trigger></>}
         {r.diagram && <Tabs.Trigger className={styles.reportTab} value="map">Behavior map</Tabs.Trigger>}
         <Tabs.Trigger className={styles.reportTab} value="verification">Verification {r.verification_gaps.length > 0 && <span data-warning="true">{r.verification_gaps.length}</span>}</Tabs.Trigger>
         {details && <Tabs.Trigger className={styles.reportTab} value="details">Details</Tabs.Trigger>}
@@ -177,9 +189,12 @@ export function ReviewReportView({ value, details, fix, organizationId }: { valu
       <Tabs.Content className={styles.tabPanel} value="overview" forceMount hidden={tab !== "overview"}>
     <section className={styles.overview} aria-labelledby="review-decision">
       <div className={styles.sectionHeading}>
-        <div className={styles.decision} data-decision={r.decision ?? undefined}><span aria-hidden="true" /><h2 id="review-decision">{r.decision ? decisions[r.decision] : "Review completed"}</h2></div>
+        <div className={styles.decision} data-decision={r.decision ?? undefined}>{terminal
+          ? <span className={styles.pullIcon} data-state={pullState}>{pullState === "merged" ? <GitMerge size={17} /> : <GitPullRequestClosed size={17} />}</span>
+          : <span aria-hidden="true" />}<h2 id="review-decision">{terminal ? (pullState === "merged" ? "Pull request merged" : "Pull request closed") : verdict}</h2></div>
         <button type="button" onClick={() => downloadReviewSarif(r)}>Download SARIF</button>
       </div>
+      {historicalWarning && <p className={styles.muted}>Review verdict at this commit: {verdict}</p>}
       <p className={styles.reviewSummary}>{r.summary}</p>
       {r.change_alignment && <div className={styles.alignment}><h3>PR intent <span>{alignmentLabels[r.change_alignment.level] || r.change_alignment.level.replaceAll("_", " ")}</span></h3><p>{r.change_alignment.rationale}</p></div>}
     </section>
@@ -189,6 +204,8 @@ export function ReviewReportView({ value, details, fix, organizationId }: { valu
     <Findings value={value} organizationId={organizationId} />
     {value.fix_prompt && r.findings.length > 1 && <FixPrompt label="AI fix prompt for all findings and verification gaps" value={value.fix_prompt} />}
       </Tabs.Content>
+      {inspection && <><Tabs.Content data-wide-panel="" className={styles.tabPanel} value="pull"><PullRequestPanel key={inspection.pull} endpoint={inspection.pull} /></Tabs.Content>
+        <Tabs.Content data-wide-panel="" className={styles.tabPanel} value="code" forceMount hidden={tab !== "code"}>{visitedCode && <CodePanel key={inspection.code} endpoint={inspection.code} findings={r.findings} />}</Tabs.Content></>}
       {r.diagram && <Tabs.Content className={styles.tabPanel} value="map"><ReportDiagram report={r} /></Tabs.Content>}
       <Tabs.Content className={styles.tabPanel} value="verification" forceMount hidden={tab !== "verification"}>
     <section id="review-verification" className={styles.reportSection} aria-labelledby="review-verification-title">

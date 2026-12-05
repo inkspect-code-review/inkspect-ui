@@ -24,6 +24,7 @@ export function KnowledgeCenter({ organizationId, canManage }: { organizationId:
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
+  const [alwaysInclude, setAlwaysInclude] = useState(false);
   const [filename, setFilename] = useState("");
   const [templateLanguage, setTemplateLanguage] = useState("");
   const [error, setError, errorNotificationKey] = useNotificationMessage("");
@@ -72,7 +73,7 @@ export function KnowledgeCenter({ organizationId, canManage }: { organizationId:
 
   function openCreate(template?: KnowledgeTemplate) {
     if (!canManage || busy) return;
-    setMode("create"); setPreview(false); setConfirmDelete(false); setDetail(null); setTitle(template?.title ?? ""); setContent(template?.content ?? ""); setTemplateLanguage(template?.language ?? ""); setFilename(""); setError(""); setFileError(""); setPasteHint(""); setSaved("");
+    setAlwaysInclude(false); setMode("create"); setPreview(false); setConfirmDelete(false); setDetail(null); setTitle(template?.title ?? ""); setContent(template?.content ?? ""); setTemplateLanguage(template?.language ?? ""); setFilename(""); setError(""); setFileError(""); setPasteHint(""); setSaved("");
     if (fileRef.current) fileRef.current.value = "";
     dialogRef.current?.showModal();
     titleRef.current?.focus();
@@ -105,7 +106,7 @@ export function KnowledgeCenter({ organizationId, canManage }: { organizationId:
 
   function startEditing() {
     if (!canManage || !detail || busy) return;
-    setTitle(detail.title); setContent(detail.content); setFilename(""); setTemplateLanguage("");
+    setAlwaysInclude(detail.alwaysInclude === true); setTitle(detail.title); setContent(detail.content); setFilename(""); setTemplateLanguage("");
     setError(""); setFileError(""); setPasteHint(""); setSaved(""); setConfirmDelete(false); setPreview(false); setMode("edit");
   }
 
@@ -187,7 +188,7 @@ export function KnowledgeCenter({ organizationId, canManage }: { organizationId:
     savingRef.current = true; setPending(true); setError("");
     try {
       const editing = mode === "edit";
-      const response = await productFetch(editing ? `${endpoint}&documentId=${encodeURIComponent(detail!.id)}` : endpoint, { method: editing ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, content }) });
+      const response = await productFetch(editing ? `${endpoint}&documentId=${encodeURIComponent(detail!.id)}` : endpoint, { method: editing ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, content, alwaysInclude }) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Couldn’t save this document. Please try again.");
       setDocuments((current) => editing ? current.map((item) => item.id === result.document.id ? result.document : item) : [result.document, ...current]);
@@ -247,6 +248,12 @@ export function KnowledgeCenter({ organizationId, canManage }: { organizationId:
           <div className={styles.editorBody}>
             <label htmlFor="knowledge-title">Title</label>
             <input ref={titleRef} className={styles.titleInput} id="knowledge-title" name="title" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="e.g. Engineering conventions" required maxLength={knowledgeTitleLimit} disabled={busy} />
+            <label htmlFor="knowledge-review-mode">PR reviews</label>
+            <select id="knowledge-review-mode" className={styles.titleInput} value={alwaysInclude ? "always" : "relevant"}
+              disabled={busy} onChange={event => setAlwaysInclude(event.target.value === "always")}>
+              <option value="relevant">Use for matching code changes</option>
+              <option value="always">Include in every PR review</option>
+            </select>
             <div className={styles.importActions}>
               <input ref={fileRef} type="file" accept=".md,.markdown,text/markdown" hidden disabled={busy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; void upload(file); }} />
               <button type="button" className={shared.secondaryButton} onClick={() => { setPreview(false); void paste(); }} disabled={busy}><DashboardIcon name="clipboard" />{readingClipboard ? "Pasting…" : "Paste"}</button>
@@ -274,7 +281,7 @@ export function KnowledgeCenter({ organizationId, canManage }: { organizationId:
         </form>
       </> : <>
         {detail && <div className={styles.readerToolbar}>
-          <span>{`Added ${new Date(detail.createdAt).toLocaleDateString("en-GB", { year: "numeric", month: "short", day: "numeric" })}`}</span>
+          <span>{detail.alwaysInclude ? "Every PR review" : "Matching code changes"} · {`Added ${new Date(detail.createdAt).toLocaleDateString("en-GB", { year: "numeric", month: "short", day: "numeric" })}`}</span>
           <div className={styles.viewSwitch} role="group" aria-label="Document view">
             <button type="button" aria-pressed={preview} onClick={() => setPreview(true)}>Preview</button>
             <button type="button" aria-pressed={!preview} onClick={() => setPreview(false)}>Markdown</button>

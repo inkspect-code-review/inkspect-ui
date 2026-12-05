@@ -4,6 +4,8 @@
 @custom-variant dark (&:is([data-dashboard-theme="classic"] *, [data-dashboard-theme="landing-dark"] *, [data-dashboard-theme="chatgpt-desktop"] *, [data-dashboard-theme="graphite"] *));
 
 @theme inline {
+  --text-xs: var(--dash-type-label);
+  --text-sm: var(--dash-type-body);
   --font-sans: "Manrope Variable", Arial, sans-serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);

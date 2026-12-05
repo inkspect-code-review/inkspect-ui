@@ -9,6 +9,7 @@ import { buildOverview } from "@inkspect/core/lib/review-overview";
 import { DashboardOverview, type InitialReviewOverview } from "../../../src/components/dashboard-overview";
 import { DashboardWidgetsProvider } from "../../../src/components/dashboard-edition";
 import { ReviewFix } from "../../../src/components/review-fix";
+import { CodePanel, patchLines } from "../../../src/components/review-inspection";
 import { ReviewWorkspace } from "../../../src/components/review-workspace";
 import { RepositoriesWorkspace } from "../../../src/components/repositories-workspace";
 import { FindingsPanel, FindingsTimeline } from "../../../src/components/findings-panel";
@@ -101,6 +102,16 @@ test("the findings timeline groups local review days and preserves server sort o
   assert.deepEqual([...document.querySelectorAll("time")].map(time => time.getAttribute("dateTime")), dates.slice(0, 4));
 });
 
+test("read-only findings link to the originating review and display the status without a write action", () => {
+  const row = { id: "F1", jobId: "6e0f8498-0590-448f-85ef-cb8129656822", repositoryId: 11, repository: "example/first",
+    ordinal: 1, title: "Missing guard", severity: "high", path: "src/main.ts", line: 7, advisory: false, pullNumber: 4,
+    createdAt: "2026-11-27T12:00:00.123456Z", resolution: { status: "open", source: "latest_review" } as const, readOnly: true };
+  const { document } = parseHTML(renderToStaticMarkup(<FindingsTimeline organizationId="example" findings={[row]} />));
+  assert.equal(document.querySelector('[data-status="open"]')?.textContent, "Open");
+  assert.ok(document.querySelector("h4 a")?.getAttribute("href")?.includes(row.jobId));
+  assert.equal(document.querySelector('button[aria-label^="Mark as resolved"]'), null);
+});
+
 test("findings links select the requested status and default to all history", () => {
   for (const [query, label] of [["status=open", "Open"], ["", "All history"], ["status=invalid", "All history"]]) {
     const html = renderToStaticMarkup(<SearchParamsContext.Provider value={new URLSearchParams(query)}>
@@ -142,6 +153,26 @@ test("repository URLs select the requested repository and fall back for invalid 
     assert.match(html, new RegExp(`<h2>${name}</h2>`));
     assert.match(html, new RegExp(`aria-current="true"[^>]+href="[^"]*repositoryId=${name === "second" ? 22 : 11}`));
     assert.match(html, /href="[^"]*repositoryId=22/);
+  }
+});
+
+test("additional repository details share the browser and connected records take precedence", () => {
+  const additional = [repositories[0], { id: 33, fullName: "example/library", private: false }]
+    .map(repo => ({ ...repo, detail: <h2>Library entry {repo.id}</h2> }));
+  for (const [connected, query, heading, count] of [
+    [true, "", "first", 3], [true, "repositoryId=11", "first", 3],
+    [true, "repositoryId=33", "Library entry 33", 3], [false, "", "Library entry 11", 2],
+  ] as const) {
+    const html = renderToStaticMarkup(<SearchParamsContext.Provider value={new URLSearchParams(query)}>
+      <RepositoriesWorkspace organizationId="workspace-one" repositories={connected ? repositories : []} connected={connected}
+        additionalRepositories={additional} canManage={false} />
+    </SearchParamsContext.Provider>);
+    const { document } = parseHTML(html);
+    const browser = document.querySelector('aside[aria-label="Repository browser"]')!;
+    assert.equal(browser.querySelectorAll("li").length, count);
+    assert.equal(document.querySelector("h2")?.textContent, heading);
+    assert.equal(browser.querySelector('button[aria-label="Star example/library"]'), null);
+    assert.equal(!!browser.querySelector('button[aria-label="Star example/first"]'), connected);
   }
 });
 
@@ -337,7 +368,8 @@ test("the review composer retries the failed job when the server selected its mo
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     switch (new URL(url, "https://example.test").searchParams.get("action")) {
       case "repositories": return Response.json({ repositories: [repo] });
-      case "history": return Response.json({ reviews: [previous] });
+      case "history": return Response.json({ reviews: [] });
+      case "jobs": return Response.json({ reviews: [previous] });
       case "configuration": return Response.json({ execution_mode: "api", byok_credential_id: "" });
       case "pulls": return Response.json({ pulls: [pull], has_more: false });
       case "pull-title": return Response.json({ title: pull.title });
@@ -410,5 +442,138 @@ test("retrying from a failed review confirms its repository, PR and commit witho
     assert.equal(requests.includes("pulls"), false);
     assert.equal(document.querySelector("#review-composer"), null);
     assert.match(document.body.textContent!, /Review queued/);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("saved and workspace reviews share chronological cards, selection and pagination", async t => {
+  const document = dashboardDocument(t);
+  const repo = { id: 11, full_name: "example/first", private: false };
+  const row = { job: { id: "J-native", status: "queued", created_at: "2026-11-27T08:00:00Z" },
+    snapshot: { repository_id: "11", head: "a".repeat(40), url: "https://github.com/example/first/pull/2", title: "Native review" } };
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    const action = new URL(url, "https://example.test").searchParams.get("action");
+    if (action === "repositories") return Response.json({ repositories: [repo] });
+    if (action === "history") return Response.json({ reviews: [row] });
+    if (action === "activity") return Response.json({ events: [] });
+    throw Error("Unexpected request " + action);
+  });
+  const saved = { id: "saved-new", repositoryId: 11, repositoryName: repo.full_name, head: "b".repeat(40),
+    number: "2", status: "completed", createdAt: "2026-11-27T09:00:00Z" };
+  const source = { connected: true, repositories: [repo],
+    read: async (_repo: number, page: number) => ({ entries: page === 1 ? [saved] : [{ ...saved, id: "saved-old", head: "c".repeat(40), createdAt: "2026-11-27T07:00:00Z" }], hasMore: page === 1 }),
+    detail: (id: string) => <article aria-label="Saved report">{id}</article>,
+  };
+  const root = createRoot(document.getElementById("dashboard")!);
+  try {
+    await act(async () => root.render(<ReviewWorkspace organizationId="one" additionalHistory={source} />));
+    const nav = document.querySelector('nav[aria-label="Review history"]')!;
+    const cards = () => Array.from(nav.querySelectorAll<HTMLButtonElement>("li button"));
+    assert.equal(cards().length, 2);
+    assert.match(cards()[0].textContent!, /Latest.*Commit bbbbbbb.*completed/i);
+    assert.equal(cards()[0].getAttribute("aria-current"), "true");
+    assert.equal(document.querySelector('article[aria-label="Saved report"]')?.textContent, "saved-new");
+    await act(async () => cards()[1].click());
+    assert.match(document.body.textContent!, /Review queued/);
+    await act(async () => Array.from(nav.querySelectorAll("button")).find(b => b.textContent === "Load more reviews")!.click());
+    assert.equal(cards().length, 3);
+    assert.equal(cards()[1].getAttribute("aria-current"), "true");
+    await act(async () => cards()[2].click());
+    assert.equal(document.querySelector('article[aria-label="Saved report"]')?.textContent, "saved-old");
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("a saved-only workspace recovers from a history error and selects its latest report", async t => {
+  const document = dashboardDocument(t);
+  const requests: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => { requests.push(url); return Response.json({}, { status: 409 }); });
+  let attempts = 0;
+  const source = { connected: false, repositories: [{ id: 12, full_name: "example/library", private: false }],
+    read: async () => {
+      if (++attempts === 1) throw Error("Temporary failure");
+      return { entries: [{ id: "saved", repositoryId: 12, repositoryName: "example/library", number: "4",
+        head: "b".repeat(40), status: "completed", createdAt: "2026-11-27T09:00:00Z" }], hasMore: false };
+    },
+    detail: (id: string) => <article aria-label="Saved report">{id}</article>,
+  };
+  const root = createRoot(document.getElementById("dashboard")!);
+  try {
+    await act(async () => root.render(<ReviewWorkspace organizationId="one" additionalHistory={source} />));
+    const retry = Array.from(document.querySelectorAll("button")).find(b => b.textContent === "Retry");
+    assert.ok(retry);
+    await act(async () => retry.click());
+    assert.equal(document.querySelector('article[aria-label="Saved report"]')?.textContent, "saved");
+    assert.ok(document.querySelector<HTMLButtonElement>('[aria-label="Start a new review"]')?.disabled);
+    assert.deepEqual(requests, []);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("scrolling review history requests one continuation, retries failures and stops on the last page", async t => {
+  const document = dashboardDocument(t);
+  const requests: (string | null)[] = [];
+  let onIntersection: (() => void) | undefined;
+  const original = Object.getOwnPropertyDescriptor(globalThis, "IntersectionObserver");
+  Object.defineProperty(globalThis, "IntersectionObserver", { configurable: true, value: class {
+    constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+      onIntersection = () => callback([{ isIntersecting: true }]);
+    }
+    observe() {}
+    disconnect() {}
+  } });
+  const rows = Array.from({ length: 25 }, (_, i) => ({
+    job: { id: "J-" + i.toString(16).padStart(32, "0"), status: "queued", created_at: new Date(Date.UTC(2026, 10, 28 - i)).toISOString() },
+    snapshot: { repository_id: "11", head: "a".repeat(40), title: "PR " + i, url: "https://github.com/example/repo/pull/" + (100 - i) },
+  }));
+  let fail = true;
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    const params = new URL(url, "https://example.test").searchParams;
+    switch (params.get("action")) {
+      case "repositories": return Response.json({ repositories: [{ id: 11, full_name: "example/repo" }] });
+      case "activity": return Response.json({ events: [] });
+      case "history":
+        assert.equal(params.get("paged"), "1");
+        requests.push(params.get("before"));
+        if (!params.has("before")) return Response.json({ reviews: rows.slice(0, 20), nextCursor: "next" });
+        if (fail) { fail = false; return Response.json({ error: "Temporary failure" }, { status: 503 }); }
+        return Response.json({ reviews: rows.slice(20), nextCursor: null });
+      default: throw Error("Unexpected request");
+    }
+  });
+  const root = createRoot(document.getElementById("dashboard")!);
+  try {
+    await act(async () => root.render(<ReviewWorkspace organizationId="one" />));
+    const nav = document.querySelector('nav[aria-label="Review history"]')!;
+    const cards = () => nav.querySelectorAll<HTMLButtonElement>("li button");
+    assert.equal(cards().length, 20);
+    assert.deepEqual(requests, [null]);
+    await act(async () => cards()[4].click());
+    await act(async () => { onIntersection!(); onIntersection!(); });
+    assert.equal(cards().length, 20);
+    assert.deepEqual(requests, [null, "next"]);
+    await act(async () => Array.from(document.querySelectorAll("button")).find(b => b.textContent === "Retry")!.click());
+    assert.equal(cards().length, 25);
+    assert.equal(cards()[4].getAttribute("aria-current"), "true");
+    assert.deepEqual(requests, [null, "next", "next"]);
+    assert.ok(!nav.textContent?.includes("Load more reviews"));
+  } finally {
+    await act(async () => root.unmount());
+    if (original) Object.defineProperty(globalThis, "IntersectionObserver", original);
+    else Reflect.deleteProperty(globalThis, "IntersectionObserver");
+  }
+});
+
+
+test("code view displays changed lines and anchors findings on the reviewed side", async t => {
+  const patch = "@@ -10,2 +20,2 @@\n context\n-old\n+new";
+  assert.deepEqual(patchLines(patch).map(line => [line.left,line.right]), [[undefined,undefined],[10,20],[11,undefined],[undefined,21]]);
+  const doc = dashboardDocument(t);
+  const root = createRoot(doc.getElementById("dashboard")!);
+  const file = {path:"src/first.ts",status:"modified",additions:1,deletions:1,patch};
+  t.mock.method(globalThis,"fetch",async () => Response.json({files:[file,{...file,path:"src/other.ts",patch:null}],base:"a".repeat(40),head:"b".repeat(40),url:"https://github.com/example/repo/compare/a...b"}));
+  try {
+    await act(async () => root.render(<CodePanel endpoint="/api/reviews?action=code" findings={[{id:"F1",severity:"P1",title:"Check bounds",reason:"Range is unchecked.",suggestion:"Validate the range.",verification:"Test the limit.",evidence_ids:[],location:{path:file.path,start_line:21}}]} />));
+    assert.match(doc.querySelector('[data-kind="add"]')?.nextElementSibling?.textContent || "",/Check bounds/);
+    await act(async () => doc.querySelector<HTMLButtonElement>('button[aria-label="Next file"]')!.click());
+    assert.match(doc.body.textContent!, /without a text patch/);
+    assert.doesNotMatch(doc.body.textContent!, /Check bounds/);
   } finally { await act(async () => root.unmount()); }
 });

@@ -20,13 +20,15 @@ type Props = {
   emptyMessage: string;
   disabled?: boolean;
   footer?: ReactNode;
+  tall?: boolean;
+  wide?: boolean;
   /** Extra trigger class, so a form can match the trigger to its other fields. */
   className?: string;
   /** For very long lists: filter here and render at most this many matches, with a hint to keep typing. */
   limit?: number;
 };
 
-export function SearchableSelect({ id, label, value, options, onValueChange, placeholder, searchPlaceholder, emptyMessage, disabled, footer, className, limit }: Props) {
+export function SearchableSelect({ id, label, value, options, onValueChange, placeholder, searchPlaceholder, emptyMessage, disabled, footer, className, limit, tall, wide }: Props) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -44,10 +46,10 @@ export function SearchableSelect({ id, label, value, options, onValueChange, pla
       </button>
     </Popover.Trigger>
     <Popover.Portal>
-      <Popover.Content className={styles.content} align="start" sideOffset={6} collisionPadding={16} aria-label={label} onOpenAutoFocus={(event) => { event.preventDefault(); inputRef.current?.focus(); }}>
+      <Popover.Content className={styles.content} data-wide={wide || undefined} align="start" sideOffset={6} collisionPadding={16} aria-label={label} onOpenAutoFocus={(event) => { event.preventDefault(); inputRef.current?.focus(); }}>
         <Command label={label} defaultValue={value} loop shouldFilter={!limited}>
           <div className={styles.search}><Search size={16} aria-hidden="true" /><Command.Input ref={inputRef} data-slot="command-input" placeholder={searchPlaceholder} aria-label={searchPlaceholder} className={styles.input} {...(limited ? { value: query, onValueChange: setQuery } : {})} /></div>
-          <Command.List className={styles.list}>
+          <Command.List className={styles.list} data-tall={tall || undefined}>
             <Command.Empty className={styles.empty}>{emptyMessage}</Command.Empty>
             {groups.map(group => <Command.Group key={group} heading={group || undefined}>
             {shown.filter(option => (option.group || "") === group).map((option) => <Command.Item key={option.value} value={option.value} keywords={[option.label, group]} disabled={option.disabled} className={styles.option} onSelect={() => { onValueChange(option.value); close(); }}>

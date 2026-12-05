@@ -3,6 +3,6 @@
 .preview { width: 64px; height: 64px; border: 1px solid var(--dash-border); border-radius: 12px; background: var(--dash-nav-active); color: var(--dash-text); font-size: 22px; font-weight: 650; }
 .controls { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; margin-bottom: 10px; }
 .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.remove { padding: 8px 0; border: 0; background: transparent; color: var(--dash-muted); font-size: 12px; }
+.remove { padding: 8px 0; border: 0; background: transparent; color: var(--dash-muted); font-size: var(--dash-type-label); }
 .remove:hover:enabled { color: var(--dash-text); }
-.error { margin: 10px 0 0; color: var(--dash-error-text); font-size: 12px; line-height: 1.6; }
+.error { margin: 10px 0 0; color: var(--dash-error-text); font-size: var(--dash-type-label); line-height: 1.6; }

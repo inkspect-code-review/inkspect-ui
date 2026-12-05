@@ -1,18 +1,18 @@
-.sources { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 6px; font-size: 11px; line-height: 1.5; }
+.sources { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 6px; font-size: var(--dash-type-caption); line-height: 1.5; }
 .references { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .fileSources { min-width: 0; display: grid; gap: 12px; }
 .tabs { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 4px; }
-.tab { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; max-width: 100%; min-height: 32px; padding: 6px 9px; border: 1px solid var(--dash-border); border-radius: 6px; background: var(--dash-panel); color: var(--dash-muted); font: inherit; font-size: 12px; cursor: pointer; }
+.tab { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; max-width: 100%; min-height: 32px; padding: 6px 9px; border: 1px solid var(--dash-border); border-radius: 6px; background: var(--dash-panel); color: var(--dash-muted); font: inherit; font-size: var(--dash-type-label); cursor: pointer; }
 .tab svg, .fileHeader svg { flex-shrink: 0; }
 .tab:hover { color: var(--dash-text); border-color: var(--dash-muted); }
 .tab[aria-expanded="true"] { color: var(--dash-accent); border-color: color-mix(in srgb, var(--dash-accent) 50%, var(--dash-border)); background: color-mix(in srgb, var(--dash-accent) 9%, var(--dash-panel)); }
 .filename { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tabReference { flex-shrink: 0; font-size: 10px; }
+.tabReference { flex-shrink: 0; font-size: var(--dash-type-micro); }
 .filePanel { min-width: 0; border: 1px solid var(--dash-border); border-radius: 8px; overflow: hidden; background: var(--dash-panel); }
 .fileHeader { display: flex; align-items: center; gap: 8px; height: 60px; padding: 8px 12px; color: var(--dash-text); }
-.filePath { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-.filePath small { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--dash-muted); font-size: 10px; }
-.fileLocation { display: flex; flex-shrink: 0; align-items: center; gap: 8px; margin-left: auto; color: var(--dash-muted); font-size: 10px; }
+.filePath { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--dash-type-label); }
+.filePath small { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--dash-muted); font-size: var(--dash-type-micro); }
+.fileLocation { display: flex; flex-shrink: 0; align-items: center; gap: 8px; margin-left: auto; color: var(--dash-muted); font-size: var(--dash-type-micro); }
 .codeViewport { height: 220px; min-width: 0; overflow: hidden; }
 .codeViewport .code { height: 100%; max-height: none; box-sizing: border-box; }
 .filePanel .toolbar { min-height: 38px; box-sizing: border-box; }
@@ -26,13 +26,13 @@
 .source summary::-webkit-details-marker { display: none; }
 .action { flex-shrink: 0; margin-left: auto; }
 .source summary:hover, .source[open] summary { color: var(--dash-text); background: var(--dash-panel); }
-.badge { flex-shrink: 0; padding: 1px 5px; border: 1px solid var(--dash-border); border-radius: 4px; font-size: 10px; }
+.badge { flex-shrink: 0; padding: 1px 5px; border: 1px solid var(--dash-border); border-radius: 4px; font-size: var(--dash-type-micro); }
 .path { min-width: 0; overflow-wrap: anywhere; }
-.path small { display: block; margin-top: 3px; color: var(--dash-muted); font-size: 10px; }
+.path small { display: block; margin-top: 3px; color: var(--dash-muted); font-size: var(--dash-type-micro); }
 .preview { border-top: 1px solid var(--dash-border); }
-.toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; color: var(--dash-muted); font-size: 10px; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; color: var(--dash-muted); font-size: var(--dash-type-micro); }
 .toolbar a { color: var(--dash-text); text-decoration: underline; text-underline-offset: 3px; }
-.code { max-height: 360px; overflow: auto; margin: 0; padding: 12px 0; background: var(--dash-panel); font-size: 12px; line-height: 1.7; tab-size: 2; }
+.code { max-height: 360px; overflow: auto; margin: 0; padding: 12px 0; background: var(--dash-panel); font-size: var(--dash-type-label); line-height: 1.7; tab-size: 2; }
 .code code { display: block; min-width: max-content; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .line { padding-right: 16px; }
 .lineNumber { display: inline-block; min-width: 5ch; margin-right: 16px; padding-left: 12px; color: var(--dash-muted); text-align: right; user-select: none; }

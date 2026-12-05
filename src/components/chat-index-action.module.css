@@ -1,4 +1,4 @@
-.card { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 14px; padding: 14px 16px; border: 1px solid var(--dash-border); border-radius: 10px; font-size: 12px; }
+.card { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 14px; padding: 14px 16px; border: 1px solid var(--dash-border); border-radius: 10px; font-size: var(--dash-type-label); }
 .copy { display: grid; flex: 1; min-width: 180px; gap: 5px; }
 .copy strong { font-weight: 500; overflow-wrap: anywhere; color: var(--dash-text); }
 .copy span, .card p { color: var(--dash-muted); line-height: 1.5; }

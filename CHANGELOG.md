@@ -6,14 +6,54 @@ as appropriate. The package's `0.1.0` version is not a claim of a tagged release
 
 ## Unreleased
 
+- 2026-12-05 — Show GitHub thread resolutions in Findings and Reviews.
+
+- 2026-12-04 — Show when the indexed default branch has no files and how to generate a description after adding files.
+
+- 2026-12-02 — Choose whether a Knowledge Center document applies to matching changes or every PR review.
+
+- 2026-12-02 — Soften the hover highlight in the dashboard repository list and inset the visibility label from the row edge.
+
+- 2026-12-02 — Show inline review comments in the pull request conversation with links to the commented lines.
+
+- 2026-12-02 — Show the Inkspect logo on its bot's comments in pull request conversations.
+
 - 2026-11-28 — Choose English or the pull request author’s language in workspace review settings.
 
-- 2026-11-27 — Allow dashboard editions to place actions after the account security settings.
+- 2026-11-28 — Widen the review history repository menu to fit long repository names and restore its standard list height.
+
+- 2026-11-28 — Highlight the current review in the history list with a theme-colored border and tinted background.
+
+- 2026-11-28 — Expand pull request conversation cards to the available review pane width and keep short table labels and scores legible.
+
+- 2026-11-28 — Smoothly animate repository indexing progress between reported counts.
+
+- 2026-11-28 — Show individual pull request conversation cards, reflect merged and closed states in report overviews, and expand the changed-file browser. Increase the review repository picker height and keep behavior maps legible across dashboard themes.
+
 - 2026-11-27 — Keep paginated review history current and preserve repository and selection when opening linked reviews.
- 
+
+- 2026-11-27 — Allow dashboard editions to place actions after the account security settings.
 - 2026-11-27 — Include additional authorized repositories in the workspace chat picker.
 - 2026-11-27 — Show additional findings and saved reviews in the standard timeline, report tabs, and SARIF export.
 - 2026-11-27 — Render published review diagrams in the behavior map.
+
+- 2026-11-28 — Show GitHub pull request states, conversations and reviewed file diffs with inline findings.
+
+- 2026-11-28 — Allow additional read-only repositories to appear in the repository browser with their own details.
+
+- 2026-11-28 — Use the active dashboard palette for published behavior maps and highlighted issues.
+
+- 2026-11-28 — Load older review cards as the review history sidebar scrolls.
+
+- 2026-11-27 — Include additional authorized repositories in the workspace chat picker.
+
+- 2026-11-27 — Render alternate finding sources in the standard timeline with their repository choices and read-only statuses.
+
+- 2026-11-27 — Render saved reports with optional coverage and source locations in the standard report tabs and SARIF export.
+
+- 2026-11-27 — Display additional saved reviews in the same chronological history and selection pane.
+
+- 2026-11-27 — Allow dashboard editions to place actions after the account security settings.
 
 - 2026-11-27 — Choose top-to-bottom or left-to-right PR diagrams in workspace review settings.
 
@@ -22,6 +62,12 @@ as appropriate. The package's `0.1.0` version is not a claim of a tagged release
 ### 2026-11-27
 
 #### Fixed
+
+- Give main navigation labels a consistent line height and allow long names to remain readable at larger text sizes.
+
+- Show the pull request’s published flowchart in the review report’s Behavior map tab.
+
+- Keep the PR diagram direction radios compact and their labels together on smaller screens.
 
 - Hide “Mark resolved” for findings that the latest review did not detect.
 
@@ -36,6 +82,10 @@ as appropriate. The package's `0.1.0` version is not a claim of a tagged release
 - Open Ask AI in a right-hand panel on wide workspaces. Pop it out into a movable window or dock it again during a conversation.
 
 #### Changed
+
+- Pace streamed Ask AI text for reading and keep the scroll position when reading earlier lines.
+
+- Increase dashboard text sizes across themes and respect the browser’s preferred text size for labels, descriptions and controls.
 
 - Refine workspace navigation spacing and active page styling, and use a borderless workspace switcher. Applications can place a widget above the account menu when the sidebar is expanded.
 

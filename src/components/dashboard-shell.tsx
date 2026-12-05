@@ -100,7 +100,7 @@ export function DashboardShell({ headerAnnouncement, panels: { MembersPanel, Usa
   const current = edition.sections.find((item) => item.id === section) ?? edition.sections[0];
   const homeHref = workspaceHomeHref(github);
   const isSettingsWorkspace = section === "settings" && !onboarding && !!activeOrganization;
-  const isRepositoryWorkspace = section === "repositories" && !onboarding && !!activeOrganization && !!github?.connections.length;
+  const isRepositoryWorkspace = section === "repositories" && !onboarding && !!activeOrganization && (!!github?.connections.length || !!ExtensionPanel);
   const needsReviewConnection = section === "reviews" && !!github && github.connections.length === 0;
   // Workspaces with a docked secondary navigation use the full content width.
   const isSplitWorkspace = isRepositoryWorkspace || (["support", "reviews"].includes(section) && !needsReviewConnection && !onboarding && !!activeOrganization);

@@ -4,7 +4,7 @@ import { ConfirmationDialog } from "./confirmation-dialog";
 
 import { Notification, useNotifications } from "./notification-toast";
 import { chatProgressLabels, type ChatProgress } from "@inkspect/core/lib/chat-progress";
-import { consumeChatStream } from "@inkspect/core/lib/chat-stream";
+import { consumePacedChatStream } from "./paced-chat-stream";
 import { productFetch } from "@inkspect/core/lib/api-client";
 import { reportBrowserError } from "@inkspect/core/lib/diagnostics/client";
 
@@ -51,6 +51,7 @@ export function WorkspaceChat({ scopeKey, panelId, organizationId, organizationN
   const [detailVersion, setDetailVersion] = useState(0);
   const input = useRef<HTMLTextAreaElement>(null);
   const conversation = useRef<HTMLDivElement>(null);
+  const followLatest = useRef(true);
   const opener = useRef<HTMLElement | null>(null);
   const mutation = useRef<AbortController | null>(null);
   const lastRequest = useRef<{ content: string; conversationId: string | null; repositoryScope: string; id: string } | null>(null);
@@ -91,7 +92,7 @@ export function WorkspaceChat({ scopeKey, panelId, organizationId, organizationN
   }, [window.open, docked, minimize, panelRef]);
   useEffect(() => () => mutation.current?.abort(), []);
   useEffect(() => {
-    if (window.open && conversation.current) conversation.current.scrollTop = conversation.current.scrollHeight;
+    if (window.open && conversation.current && followLatest.current) conversation.current.scrollTop = conversation.current.scrollHeight;
   }, [window.open, detail?.messages.length, streamingText, activity]);
 
   useEffect(() => {
@@ -138,6 +139,7 @@ export function WorkspaceChat({ scopeKey, panelId, organizationId, organizationN
   }, [request, window.open, window.conversationId, sharedConversation]);
 
   function newChat() {
+    followLatest.current = true;
     lastRequest.current = null;
     mutation.current?.abort(); mutation.current=null;setStreamingText("");setActivity(null);
     setWindow({ conversationId: null });
@@ -149,12 +151,13 @@ export function WorkspaceChat({ scopeKey, panelId, organizationId, organizationN
     event.preventDefault();
     const content = window.draft.trim();
     if (!content || busy || readOnly) return;
+    followLatest.current = true;
     const controller = new AbortController(); mutation.current = controller;
     if (!lastRequest.current || lastRequest.current.content !== content || lastRequest.current.conversationId !== window.conversationId || lastRequest.current.repositoryScope !== window.repositoryScope) lastRequest.current = { content, conversationId: window.conversationId, repositoryScope: window.repositoryScope, id: crypto.randomUUID() };
     setPending(true); setError(""); setNotice(""); setStreamingText(""); setActivity("thinking");
     try {
       const response=await productFetch(`/api/workspace-chat?${new URLSearchParams({organizationId})}`,{method:"POST",signal:controller.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify({stream:true,content,requestId:lastRequest.current.id,...(window.conversationId?{conversationId:window.conversationId}:{repositoryScope:window.repositoryScope})})});
-      await consumeChatStream(response,event=>{
+      await consumePacedChatStream(response,event=>{
         if(controller.signal.aborted)return;
         if(event.event==="progress"){setActivity(event.data.stage);return;}
         if(event.event==="delta"){setActivity(null);setStreamingText(previous=>previous+event.data.text);return;}
@@ -163,7 +166,7 @@ export function WorkspaceChat({ scopeKey, panelId, organizationId, organizationN
         setWindow({conversationId:result.conversation.id,draft:""});
         if(event.event!=="accepted") {setActivity(null);setStreamingText("");lastRequest.current=null;}
         if(result.replyError)setError(result.replyError);
-      });
+      }, controller.signal, () => document.hidden || !!panelRef.current?.hidden || globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches);
       setHistoryVersion((value) => value + 1);
     } catch (error) { reportBrowserError("browser.workspace.chat", error); if (!controller.signal.aborted) setError(error instanceof Error ? error.message : "Couldn’t save your question."); }
     finally {
@@ -177,6 +180,7 @@ export function WorkspaceChat({ scopeKey, panelId, organizationId, organizationN
   }
   async function share() {
     if (!detail?.conversation.owner || busy) return;
+    followLatest.current = true;
     const controller = new AbortController(); mutation.current = controller;
     setPending(true); setError(""); setNotice("");
     try {
@@ -189,6 +193,7 @@ export function WorkspaceChat({ scopeKey, panelId, organizationId, organizationN
   }
   async function deleteChat() {
     if (!detail?.conversation.owner || busy) return;
+    followLatest.current = true;
     const controller = new AbortController(); mutation.current = controller;
     setPending(true); setError("");
     try { await request("DELETE", { conversationId: detail.conversation.id }, undefined, controller.signal); setWindow({ draft: "" }); newChat(); setHistoryVersion((value) => value + 1); }
@@ -226,7 +231,7 @@ export function WorkspaceChat({ scopeKey, panelId, organizationId, organizationN
       <div className={styles.historyTabs} role="group" aria-label="Conversation visibility"><button type="button" aria-pressed={historyView === "mine"} onClick={() => { if (historyView !== "mine") { setHistory([]); setHistoryView("mine"); } }}>My chats</button><button type="button" aria-pressed={historyView === "team"} onClick={() => { if (historyView !== "team") { setHistory([]); setHistoryView("team"); } }}>Team chats</button></div>
       {historyLoading && !history.length && <p className={styles.hint} role="status">Loading conversations…</p>}
       {!historyLoading && !history.length && <p className={styles.hint}>{historyView === "mine" ? "Your conversations will appear here." : "Conversations shared with the team will appear here."}</p>}
-      <ul className={styles.historyList}>{history.map((chat) => <li key={chat.id}><button type="button" onClick={() => { setDetail(null); setDetailVersion((value) => value + 1); setWindow({ conversationId: chat.id }); setHistoryOpen(false); setNotice(""); }}><span><span className={styles.historyTitle}><strong>{chat.title}</strong>{chat.owner && !!window.drafts[chatDraftKey(chat.id)]?.trim() && <span className={styles.draftBadge}>Draft</span>}</span><small>{chat.owner ? "You" : chat.authorName} · {chat.shared ? "Shared with team" : "Private"}</small></span><DashboardIcon name={chat.shared ? "share" : "lock"} /></button></li>)}</ul>
+      <ul className={styles.historyList}>{history.map((chat) => <li key={chat.id}><button type="button" onClick={() => { followLatest.current = true; setDetail(null); setDetailVersion((value) => value + 1); setWindow({ conversationId: chat.id }); setHistoryOpen(false); setNotice(""); }}><span><span className={styles.historyTitle}><strong>{chat.title}</strong>{chat.owner && !!window.drafts[chatDraftKey(chat.id)]?.trim() && <span className={styles.draftBadge}>Draft</span>}</span><small>{chat.owner ? "You" : chat.authorName} · {chat.shared ? "Shared with team" : "Private"}</small></span><DashboardIcon name={chat.shared ? "share" : "lock"} /></button></li>)}</ul>
       {hasMore && <button className={styles.loadMore} type="button" disabled={historyLoading} onClick={loadMore}>Load more</button>}
     </div> : <>
       <div className={styles.scopeBar}><DashboardIcon name="repositories" />{!window.conversationId ? <ChatRepositoryPicker repositories={repositories} value={window.repositoryScope} disabled={busy} onChange={repositoryScope => setWindow({repositoryScope})} /> : <span className={styles.scopeName} title={repositoryName}>{repositoryName}</span>}<span className={styles.visibility}><DashboardIcon name={detail?.conversation.shared ? "share" : "lock"} />{detail?.conversation.shared ? "Team" : "Private"}</span></div>
@@ -235,7 +240,10 @@ export function WorkspaceChat({ scopeKey, panelId, organizationId, organizationN
           description="This conversation will be deleted for everyone. This can’t be undone." confirmLabel="Delete conversation" busy={busy} onConfirm={() => void deleteChat()}
           trigger={<button className={styles.iconButton} type="button" disabled={busy} aria-label="Delete conversation"><DashboardIcon name="trash" /></button>} />
       </>}</div>}
-      <div className={styles.messages} ref={conversation} aria-busy={loading}>
+      <div className={styles.messages} ref={conversation} aria-busy={loading} onScroll={event => {
+        const list = event.currentTarget;
+        followLatest.current = list.scrollHeight - list.scrollTop - list.clientHeight < 32;
+      }}>
         {!window.conversationId && <div className={styles.welcome}><div className={styles.welcomeMark}><Image className={styles.mark} src="/brand/inkspect-symbol-white.svg" alt="" width={32} height={40} /></div><h3>Your code, in conversation.</h3><p>Ask across your workspace or focus on one repository.</p><div className={styles.prompts}>{["How are these repositories connected?", "Where is authentication handled?", "Explain the main architecture."].map((prompt) => <button type="button" key={prompt} onClick={() => { setWindow({ draft: prompt }); input.current?.focus(); }}>{prompt}<DashboardIcon name="arrow" /></button>)}</div></div>}
         {loading && !detail && <p className={styles.hint} role="status">Loading conversation…</p>}
         <div role="log" aria-label="Conversation" aria-live="polite" aria-relevant="additions">{detail?.messages.map((message) => <article className={styles.message} data-role={message.role === "assistant" ? "assistant" : "user"} aria-label={message.role === "assistant" ? "AI response" : "User message"} key={message.id}>{message.role === "assistant" ? <ChatMarkdown content={message.content} className={styles.markdown} taskContext={detail.conversation.owner && message.sources?.length ? { sources: message.sources, repositories } : undefined} /> : <p>{message.content}</p>}{!!message.sources?.length && <ChatSources sources={message.sources} organizationId={organizationId} conversationId={detail.conversation.id} messageId={message.id} />}{detail.conversation.owner && message.role === "assistant" && message.actions?.map(action => <ChatIndexAction key={action.repositoryId} action={action} organizationId={organizationId} />)}

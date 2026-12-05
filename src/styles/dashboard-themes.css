@@ -1,3 +1,12 @@
+/* Shared dashboard typography, relative to the browser's preferred text size. */
+:root {
+  --dash-type-micro: 0.6875rem;
+  --dash-type-caption: 0.8125rem;
+  --dash-type-label: 0.875rem;
+  --dash-type-body: 0.9375rem;
+  --dash-type-lead: 1rem;
+}
+
 /* Landing Light uses the marketing site palette; Landing Dark inverts its neutrals. */
 /* ChatGPT Desktop neutrals are sampled from the supplied desktop reference.
    The shell/sidebar uses --dash-bg; the main workspace uses --dash-panel. */

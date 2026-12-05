@@ -17,7 +17,8 @@ export function FindingStatusControl({ value, organizationId, repositoryId, jobI
   if (!info) return null;
   const manual = info.source === "manual";
   const showResolutionAction = manual || info.status === "open" || info.status === "historical";
-  const explanation = manual ? "Manually resolved" : info.source === "verified_fix" ? "Verified AI fix" : info.status === "not_detected" ? "Not reported in a newer complete review. This is not a verified repair." : info.status === "historical" ? "A newer review exists. This finding has not been individually rechecked." : "Reported in the latest completed review of this PR.";
+  const github = info.source === "github_thread";
+  const explanation = github ? "Resolved on GitHub" : manual ? "Manually resolved" : info.source === "verified_fix" ? "Verified AI fix" : info.status === "not_detected" ? "Not reported in a newer complete review. This is not a verified repair." : info.status === "historical" ? "A newer review exists. This finding has not been individually rechecked." : "Reported in the latest completed review of this PR.";
   const date = info.at && !Number.isNaN(Date.parse(info.at)) ? new Date(info.at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
   const reference = info.reviewId && <Link prefetch={false} className={styles.reference} title={`${explanation}${date ? ` · ${date}` : ""}`} href={`/dashboard?${new URLSearchParams({ view: "reviews", repositoryId: String(repositoryId), jobId: info.reviewId })}`}>{info.source === "verified_fix" ? "Review details" : "Latest review"}{info.commit ? ` · ${info.commit.slice(0, 7)}` : ""}</Link>;
   async function save() {
@@ -33,7 +34,7 @@ export function FindingStatusControl({ value, organizationId, repositoryId, jobI
     finally { setPending(false); }
   }
   return <div className={styles.control} data-compact={compact || undefined} data-inline={inline || undefined}>
-    <span className={styles.status} data-status={info.status} title={explanation}>{findingStatusLabels[info.status]}</span>
+    <span className={styles.status} data-status={info.status} title={explanation}>{github ? explanation : findingStatusLabels[info.status]}</span>
     {compact || inline ? <div className={styles.metadata}>{manual ? <span>{explanation}{date && <> · <time dateTime={info.at}>{date}</time></>}</span> : reference}</div> : <>
       {(manual || info.source === "verified_fix") && <small>{explanation}{info.commit ? ` · ${info.commit.slice(0, 7)}` : ""}</small>}
       {date && <small><time dateTime={info.at}>{date}</time></small>}

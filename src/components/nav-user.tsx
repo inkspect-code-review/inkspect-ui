@@ -28,7 +28,7 @@ export function NavUser({ user, busy, onSignOut, onNavigate, onOpenAbout }: {
       <DropdownMenuTrigger asChild>
         <SidebarMenuButton id="workspace-account-trigger" ref={accountTriggerRef} className={compact ? "mx-auto justify-center group-data-[collapsible=icon]:size-10! group-data-[collapsible=icon]:p-1!" : "h-12 w-full gap-3 px-2"} aria-label={`Account menu: ${user.name || user.email}`}>
           <Avatar className="size-8 shrink-0 rounded-full"><AvatarFallback className="rounded-full text-xs">{(user.name || user.email).slice(0, 2).toUpperCase()}</AvatarFallback></Avatar>
-          {!compact && <><span className="min-w-0 flex-1 text-left"><span className="block truncate text-xs font-semibold">{user.name || "Your account"}</span><span className="mt-0.5 block truncate text-[10px] text-muted-foreground">{user.email}</span></span><ChevronsUpDown className="size-3.5! text-muted-foreground" /></>}
+          {!compact && <><span className="min-w-0 flex-1 text-left"><span className="block truncate text-xs font-semibold">{user.name || "Your account"}</span><span className="mt-0.5 block truncate text-(length:--dash-type-micro) text-muted-foreground">{user.email}</span></span><ChevronsUpDown className="size-3.5! text-muted-foreground" /></>}
         </SidebarMenuButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-64 rounded-lg" side={isMobile ? "top" : "right"} align="end" sideOffset={12}

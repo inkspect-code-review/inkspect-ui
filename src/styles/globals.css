@@ -46,7 +46,7 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 .divider { display: flex; align-items: center; gap: 16px; margin-block: 26px; font-size: 11px; color: var(--muted); }
 .divider::before, .divider::after { content: ""; height: 1px; background: var(--rule); flex: 1; }
 label { display: block; font-size: 12px; font-weight: 650; margin-bottom: 9px; }
-input:not([data-slot]) { width: 100%; min-height: 48px; padding: 12px 14px; border: 1px solid #bcbcbc; border-radius: 7px; background: var(--paper); color: var(--ink); font-size: 16px; }
+input:not([data-slot], [type="radio"]) { width: 100%; min-height: 48px; padding: 12px 14px; border: 1px solid #bcbcbc; border-radius: 7px; background: var(--paper); color: var(--ink); font-size: 16px; }
 input::placeholder { color: #767676; }
 input:disabled { opacity: .6; }
 .email-submit { margin-top: 12px; }

@@ -1,12 +1,12 @@
-.control { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 135px; font-size: 11px; line-height: 1.5; }
+.control { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 135px; font-size: var(--dash-type-caption); line-height: 1.5; }
 .control[data-compact] { width: 184px; }
 .control[data-compact] .status { white-space: nowrap; }
 .control[data-compact] button { width: 100%; white-space: nowrap; }
-.metadata { width: 100%; height: 17px; font-size: 10px; white-space: nowrap; }
+.metadata { width: 100%; height: 17px; font-size: var(--dash-type-micro); white-space: nowrap; }
 .status { display: inline-flex; border: 1px solid var(--dash-border); border-radius: 5px; padding: 3px 7px; color: var(--dash-muted); }
 .status[data-status="open"] { color: var(--dash-warning-text); }
 .status[data-status="resolved"] { color: var(--dash-success-text); }
-.control small { color: var(--dash-muted); font-size: 10px; }
+.control small { color: var(--dash-muted); font-size: var(--dash-type-micro); }
 .reference { color: var(--dash-muted); text-decoration: underline; text-underline-offset: 3px; }
 .control button { border: 1px solid var(--dash-secondary-border); border-radius: 6px; padding: 5px 8px; color: var(--dash-text); background: var(--dash-secondary); font: inherit; cursor: pointer; }
 .control button:hover:not(:disabled) { background: var(--dash-secondary-hover); }
@@ -15,7 +15,7 @@
 .error { max-width: 220px; color: var(--dash-error-text); }
 
 .control[data-inline] { flex-direction: row; align-items: center; flex-wrap: nowrap; gap: 8px 12px; width: 100%; min-width: 0; }
-.control[data-inline] .metadata { flex: 1 1 auto; width: auto; height: auto; min-width: 0; color: var(--dash-muted); font-size: 11px; white-space: normal; overflow-wrap: anywhere; }
+.control[data-inline] .metadata { flex: 1 1 auto; width: auto; height: auto; min-width: 0; color: var(--dash-muted); font-size: var(--dash-type-caption); white-space: normal; overflow-wrap: anywhere; }
 .control[data-inline] .metadata:empty { display: none; }
 .control[data-inline] button { width: auto; max-width: 100%; margin-inline-start: auto; min-height: 30px; padding: 5px 10px; }
 @container (max-width: 840px) { .control[data-inline] { flex-wrap: wrap; } }

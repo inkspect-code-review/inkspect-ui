@@ -6,7 +6,9 @@ import { ReviewCostView } from "@inkspect/ui/components/review-cost";
 import { ReviewDiagram, ReviewReportView } from "@inkspect/ui/components/review-report";
 import type { ReportResponse } from "@inkspect/core/lib/review-types";
 import { allFindingFixPrompts, findingFixPrompt } from "@inkspect/core/lib/review-prompts";
-import { publishedDiagramSource } from "../../../src/components/published-review-diagram";
+import { publishedDiagramSource, themedFlowchart } from "../../../src/components/published-review-diagram";
+import { PullConversation } from "../../../src/components/review-inspection";
+import { readFileSync } from "node:fs";
 import { reviewSarif, downloadReviewSarif } from "../../../src/components/review-sarif";
 
 function fixture(): ReportResponse {
@@ -119,6 +121,10 @@ test("finding resolution preserves the original report and distinguishes manual 
   assert.match(manual, /Undo manual resolution/);
   assert.match(manual, /Include the boundary/);
   assert.match(manual, /&lt;script&gt;unsafe/);
+  value.finding_statuses = [{ status: "resolved", source: "github_thread" }];
+  const github = renderToStaticMarkup(<ReviewReportView value={value} organizationId="workspace" />);
+  assert.match(github, /Resolved on GitHub/);
+  assert.doesNotMatch(github, /Mark resolved|Undo manual resolution|Verified AI fix/);
   value.finding_statuses = [{ status: "not_detected", source: "latest_review", reviewId: "latest", commit: "a".repeat(40) }];
   const absent = renderToStaticMarkup(<ReviewReportView value={value} organizationId="workspace" />);
   assert.match(absent, /Not detected in latest review/);
@@ -190,6 +196,42 @@ test("the review map reads the published flowchart verbatim and ignores nested e
   assert.equal(publishedDiagramSource(), undefined);
 });
 
+test("published behavior maps use the active palette while preserving graph structure", () => {
+  const graph = 'flowchart TD\n  a{"Proceed?"}:::decision\n  a -.->|"yes"| b["Save"]:::issue\n  classDef decision fill:#fff1c2,stroke:#956300,color:#382600\n  classDef issue fill:#ffe2df,stroke:#af3935,color:#481414';
+  const themes = readFileSync("src/styles/dashboard-themes.css", "utf8");
+  const palettes = [...themes.matchAll(/\[data-dashboard-theme="([^"]+)"\]\s*\{([^}]+)\}/g)];
+  assert.ok(palettes.length >= 5);
+  function luminance(hex: string) {
+    const rgb = [1, 3, 5].map(i => parseInt(hex.slice(i, i+2), 16) / 255)
+      .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+    return .2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2];
+  }
+  function contrast(a: string, b: string) {
+    const x = luminance(a), y = luminance(b);
+    return (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
+  }
+  for (const [, name, rules] of palettes) {
+    const colors = Object.fromEntries([...rules.matchAll(/--dash-([\w-]+):\s*([^;]+);/g)].map(([, token, value]) => [token, value.trim()]));
+    const css = { getPropertyValue: (name: string) => colors[name.slice(7)] } as CSSStyleDeclaration;
+    const { source, themeVariables } = themedFlowchart(graph, css);
+    assert.equal(themeVariables.darkMode, colors.scheme === "dark");
+    assert.equal(themeVariables.background, colors.bg);
+    assert.equal(themeVariables.edgeLabelBackground, colors.bg);
+    assert.notEqual(themeVariables.nodeBkg, colors.bg);
+    for (const stroke of [themeVariables.nodeBorder, themeVariables.lineColor, colors["warning-text"], colors["error-text"]]) {
+      assert.ok(contrast(stroke, colors.bg) >= 3, name + " outline and connector contrast");
+    }
+    for (const [label, fill] of [[colors.text, colors.bg], [colors.text, themeVariables.nodeBkg], [colors["error-text"], colors["error-bg"]]]) {
+      assert.ok(contrast(label, fill) >= 4.5, name + " label contrast");
+    }
+    assert.equal(themeVariables.lineColor, colors.muted);
+    assert.equal(themeVariables.primaryTextColor, colors.text);
+    assert.deepEqual(source.split("\n").slice(0, 3), graph.split("\n").slice(0, 3));
+    assert.ok(source.includes(`classDef issue fill:${colors["error-bg"]},stroke:${colors["error-text"]},color:${colors["error-text"]}`));
+    assert.ok(source.includes(`classDef decision fill:${colors.raised},stroke:${colors["warning-text"]},color:${colors.text}`));
+  }
+});
+
 test("behavior maps keep accessible edge labels without a repeated text legend", () => {
   const diagram = fixture().report.diagram!;
   diagram.nodes.push({ id: "b", label: "Output", evidence_ids: ["E1"] });
@@ -242,4 +284,37 @@ test("saved reports render the same tabs, scores and export with missing legacy 
   assert.equal(run.results.length, saved.findings.length);
   assert.deepEqual(run.results[0].locations, []);
   assert.equal("coverageComplete" in run.properties, false);
+});
+
+test("PR conversation gives the opening post and every reply its own message card", () => {
+  const url = "https://github.com/example/repo/pull/9";
+  const html = renderToStaticMarkup(<PullConversation pr={{
+    title: "Document the change", author: "sam", state: "merged", body: "### Summary", base: "main", head: "topic",
+    additions: 3, deletions: 1, changedFiles: 1, url, checks: [], moreChecks: false, moreComments: false,
+    comments: ["inkspectsi[bot]", "another[bot]"].map((author, i) => ({ id: i + 1, author, body: "Reply", createdAt: "2026-11-28T00:00:00Z" })),
+    inlineComments: [{ id: 1, author: "inkspectsi[bot]", body: "Check the return value", createdAt: "2026-11-27T00:00:00Z", path: "src/app.ts", line: 8 }],
+  }} />);
+  assert.equal((html.match(/<article /g) || []).length, 4);
+  const cards = html.match(/<li\b[\s\S]*?<\/li>/g) ?? [];
+  assert.match(cards[1], /<img\b[^>]*src="\/brand\/inkspect-symbol-white\.svg"/);
+  assert.match(cards[1], /#discussion_r1"><code>src\/app\.ts:8<\/code>/);
+  assert.match(cards[1], /Check the return value/);
+  assert.match(cards[2], /inkspect-symbol-white/);
+  assert.doesNotMatch(cards[0] + cards[3], /inkspect-symbol/);
+  assert.match(html, /Pull request description[\s\S]*<h3>Summary<\/h3>/);
+  for (const id of [1, 2]) assert.ok(html.includes(url + "#issuecomment-" + id));
+});
+
+test("merged and closed reports reflect the pull request state while preserving review findings", () => {
+  const value = fixture();
+  for (const decision of ["ready_for_review", "ready_for_human", "needs_changes"] as const) {
+    value.report.decision = decision;
+    for (const state of ["merged", "closed"] as const) {
+      const html = renderToStaticMarkup(<ReviewReportView value={value} pullState={state} />);
+      assert.ok(html.includes("Pull request " + state));
+      assert.doesNotMatch(html, /Ready for review|before merging/);
+      assert.ok(html.includes("Include the boundary"));
+      if (decision === "needs_changes") assert.ok(html.includes("Changes requested"));
+    }
+  }
 });
