@@ -79,7 +79,8 @@ test("the overview downloads an empty, completed SARIF report as a local file", 
 
 test("structured reports work without Markdown and preserve important review information", () => {
   const html = renderToStaticMarkup(<ReviewReportView value={fixture()} />);
-  for (const text of ["Changes requested", "Boundary error", "Code quality", "Security", "Partially aligned", "Prime factors", "src/math.ts:12–14", "Suggested fix", "Run perfect-square tests", "Tests could not run", "2 changed files were excluded", "coverage is incomplete", "recorded snapshot", "Behavior map", "evidence-E1"]) assert.ok(html.toLowerCase().includes(text.toLowerCase()), text);
+  for (const text of ["Changes requested", "Boundary error", "Code quality", "Security", "Partially aligned", "Prime factors", "src/math.ts:12–14", "Suggested fix", "Run perfect-square tests", "Tests could not run", "2 changed files were excluded", "recorded snapshot", "Behavior map", "evidence-E1"]) assert.ok(html.toLowerCase().includes(text.toLowerCase()), text);
+  assert.match(html, /Coverage is incomplete\. Some areas could not be fully reviewed\./);
   assert.match(html, /&lt;script&gt;unsafe/);
   assert.doesNotMatch(html, /<script|<iframe|<pre/);
   assert.match(html, /<meter[^>]*value="3"/);

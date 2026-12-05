@@ -238,6 +238,17 @@ function dashboardDocument(t: TestContext) {
   return document;
 }
 
+test("unavailable freshness shows a warning for the recorded snapshot", async t => {
+  const doc = dashboardDocument(t);
+  const root = createRoot(doc.getElementById("dashboard")!);
+  try {
+    await act(async () => root.render(<ReviewReportView value={reviewReportFixture()} />));
+    const viewport = doc.querySelector('[data-slot="toast-viewport"]');
+    assert.match(viewport?.textContent ?? "", /Current PR freshness could not be checked/);
+    assert.match(doc.querySelector('article[aria-label="Review report"]')?.textContent ?? "", /recorded snapshot/);
+  } finally { await act(async () => root.unmount()); }
+});
+
 test("mixed report statuses preserve the original ordinal for each resolution action", async t => {
   const doc = dashboardDocument(t);
   const root = createRoot(doc.getElementById("dashboard")!);
