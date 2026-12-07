@@ -541,6 +541,45 @@ test("retrying from a failed review confirms its repository, PR and commit witho
   } finally { await act(async () => root.unmount()); }
 });
 
+for (const state of ["closed", "merged", "closed-during-retry"]) {
+  test(`failed review shows the PR state and hides retry: ${state}`, async t => {
+    const document = dashboardDocument(t);
+    const repo = { id: 22, full_name: "example/second" };
+    const stale = state === "closed-during-retry";
+    const failed = {
+      job: { id: "J-" + "1".repeat(32), status: "failed", created_at: summary.asOf },
+      snapshot: { repository_id: "22", url: "https://github.com/example/second/pull/7", title: "Test PR", base_tip: "a".repeat(40), head: "c".repeat(40) },
+      pull_state: stale ? "open" : state,
+    };
+    const requests: string[] = [];
+    t.mock.method(globalThis, "fetch", async (url: string) => {
+      const action = new URL(url, "https://example.test").searchParams.get("action")!;
+      requests.push(action);
+      switch (action) {
+        case "repositories": return Response.json({ repositories: [repo] });
+        case "history": return Response.json({ reviews: [failed] });
+        case "activity": return Response.json({ events: [] });
+        case "start": return Response.json({ error: "The pull request changed." }, { status: 409 });
+        case "pull-request": return Response.json({ state: "closed" });
+        default: throw Error("Unexpected request: " + action);
+      }
+    });
+    const root = createRoot(document.getElementById("dashboard")!);
+    const retry = () => Array.from(document.querySelectorAll("button")).find(item => item.textContent === "Retry review");
+    try {
+      await act(async () => root.render(<ReviewWorkspace organizationId="workspace-one" />));
+      if (stale) {
+        await act(async () => retry()!.click());
+        await act(async () => document.querySelector<HTMLButtonElement>('[role="alertdialog"] button[aria-label="Start review"]')!.click());
+      }
+      assert.equal(retry(), undefined);
+      assert.match(document.body.textContent!, state === "merged" ? /This pull request has been merged/ : /This pull request is closed/);
+      assert.doesNotMatch(document.body.textContent!, /when you’re ready to try again|The pull request changed/);
+      assert.equal(requests.filter(action => action === "start").length, stale ? 1 : 0);
+    } finally { await act(async () => root.unmount()); }
+  });
+}
+
 test("saved and workspace reviews share chronological cards, selection and pagination", async t => {
   const document = dashboardDocument(t);
   const repo = { id: 11, full_name: "example/first", private: false };

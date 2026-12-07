@@ -70,11 +70,11 @@ export function Toaster() {
       {toasts.map(item => {
         const Icon = item.type === "error" ? OctagonX : item.type === "celebration" ? Sparkles : item.type === "success" ? CircleCheck : Info;
         return <Toast.Root key={item.id} toast={item} data-slot="toast" className={toastClasses}>
-          <Toast.Content data-slot="toast-content" className="flex h-full items-center gap-3 overflow-hidden p-4 transition-opacity duration-250 data-behind:opacity-0 data-expanded:opacity-100">
+          <Toast.Content data-slot="toast-content" className="grid h-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 overflow-hidden p-4 transition-opacity duration-250 data-behind:opacity-0 data-expanded:opacity-100">
             <Icon size={16} aria-hidden="true" className={item.type === "error" ? "shrink-0 text-destructive" : "shrink-0"} />
-            <Toast.Title className="min-w-0 flex-1 text-sm font-medium wrap-anywhere" />
-            <Toast.Action render={<Button variant="outline" size="sm" />} />
-            <Toast.Close render={<Button variant="ghost" size="icon-sm" />} aria-label="Dismiss notification" className="text-muted-foreground hover:text-foreground">
+            <Toast.Title className="col-start-2 row-start-1 min-w-0 text-sm font-medium wrap-anywhere" />
+            <Toast.Action render={<Button variant="outline" size="sm" />} className="col-start-2 col-end-4 row-start-2 h-auto min-h-8 max-w-full justify-self-start py-1 whitespace-normal wrap-anywhere" />
+            <Toast.Close render={<Button variant="ghost" size="icon-sm" />} aria-label="Dismiss notification" className="col-start-3 row-start-1 text-muted-foreground hover:text-foreground">
               <X size={16} aria-hidden="true" />
             </Toast.Close>
           </Toast.Content>
