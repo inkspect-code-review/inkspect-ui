@@ -9,6 +9,7 @@ export const checkThresholdLabels = {
 
 export type ReviewSettings = {
   automatic: boolean;
+  automatic_round_limit: number;
   auto_fix: boolean;
   ignored_authors: string[];
   check_threshold: keyof typeof checkThresholdLabels;

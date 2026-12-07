@@ -8,6 +8,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { FindingRow } from "@inkspect/core/lib/findings";
 import { buildOverview } from "@inkspect/core/lib/review-overview";
 import { DashboardOverview, type InitialReviewOverview } from "../../../src/components/dashboard-overview";
+import { AutomaticReviewSettings } from "../../../src/components/automatic-review-settings";
+import { NotificationProvider } from "../../../src/components/notification-toast";
 import { DashboardWidgetsProvider } from "../../../src/components/dashboard-edition";
 import { ReviewReportView } from "../../../src/components/review-report";
 import { reviewReportFixture } from "./review-report-fixture";
@@ -305,6 +307,30 @@ test("a stale report rechecks the current PR without starting a fix and opens it
     assert.equal(request.mock.callCount(), 2);
     for (const call of request.mock.calls) {
       assert.deepEqual(Array.from(call.arguments).slice(0, 3), ["fix", { jobId: "old", checkPull: "1" }, undefined]);
+    }
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("workspace settings show the saved per-PR limit and restrict edits to managers", async t => {
+  const doc = dashboardDocument(t);
+  const root = createRoot(doc.getElementById("dashboard")!);
+  let canManage = true;
+  t.mock.method(globalThis, "fetch", async () => Response.json({
+    automatic: true, automatic_round_limit: canManage ? 5 : 0, can_manage: canManage,
+    auto_fix: false, ignored_authors: [], check_threshold: "P0",
+  }));
+  try {
+    for (const manage of [true, false]) {
+      canManage = manage;
+      const org = manage ? "admin-workspace" : "member-workspace";
+      await act(async () => root.render(<NotificationProvider>
+        <AutomaticReviewSettings key={org} organizationId={org} />
+      </NotificationProvider>));
+      const input = doc.querySelector<HTMLInputElement>("#automatic-round-limit")!;
+      assert.equal(input.value, manage ? "5" : "0");
+      assert.equal(input.disabled, !manage);
+      assert.equal(input.getAttribute("min"), "0");
+      assert.match(input.closest("form")!.textContent ?? "", /Each PR has its own count/);
     }
   } finally { await act(async () => root.unmount()); }
 });

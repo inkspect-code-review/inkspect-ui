@@ -6,6 +6,10 @@ as appropriate. The package's `0.1.0` version is not a claim of a tagged release
 
 ## Unreleased
 
+- 2026-12-06 — Group desktop sidebar help actions in the same Help menu used on mobile.
+
+- 2026-12-06 — Add the per-PR automatic review limit to workspace settings.
+
 - 2026-12-05 — Collapse findings and comments resolved on GitHub in the dashboard. Exercise reopened findings, mixed-status report actions, open inline comments and report warnings in the render tests.
 
 - 2026-12-05 — Show GitHub thread resolutions in Findings and Reviews.

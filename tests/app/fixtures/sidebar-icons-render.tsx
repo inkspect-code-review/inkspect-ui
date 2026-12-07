@@ -27,6 +27,11 @@ for (const open of [true, false]) {
       </DashboardEditionProvider>,
     );
     assert.equal(html.includes("Extension summary"), open);
+    const helpButton = html.match(/<button\b[^>]*aria-label="Help"[^>]*>/)?.[0];
+    assert.ok(helpButton);
+    assert.match(helpButton, /aria-haspopup="menu"/);
+    if (!open) assert.match(helpButton, /title="Help"/);
+    assert.doesNotMatch(html, /href="https:\/\/inkspect\.si\/docs"/);
     const customLink = html.match(/<a\b[^>]*aria-label="Custom page"[^>]*>.*?<\/a>/)?.[0];
     assert.ok(customLink);
     assert.match(customLink, /data-custom-icon="true"/);

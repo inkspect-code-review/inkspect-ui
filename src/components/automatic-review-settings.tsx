@@ -13,6 +13,7 @@ export function AutomaticReviewSettings({ organizationId }: { organizationId: st
   const edition = useDashboardEdition();
   const { notify, clearToast } = useNotifications();
   const [settings, setSettings] = useState<ReviewSettings | null>(null);
+  const [roundLimit, setRoundLimit] = useState("");
   const [authors, setAuthors] = useState("");
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -20,7 +21,7 @@ export function AutomaticReviewSettings({ organizationId }: { organizationId: st
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
       const data = await loadReviewSettings(organizationId, signal);
-      if (!signal?.aborted) { setSettings(data); setAuthors((data.ignored_authors ?? []).join("\n")); setLoadFailed(false); }
+      if (!signal?.aborted) { setSettings(data); setRoundLimit(String(data.automatic_round_limit)); setAuthors((data.ignored_authors ?? []).join("\n")); setLoadFailed(false); }
     } catch (error) {
       if (!signal?.aborted) {
         setLoadFailed(true);
@@ -39,6 +40,7 @@ export function AutomaticReviewSettings({ organizationId }: { organizationId: st
     try {
       const data = await saveReviewSetting(organizationId, field, value);
       setSettings(data); notify("success", "Settings saved.");
+      if (field === "automatic_round_limit") setRoundLimit(String(data.automatic_round_limit));
       if (field === "ignored_authors") setAuthors(data.ignored_authors.join("\n"));
     } catch (error) { notify("error", error instanceof Error ? error.message : "Could not save automatic review settings."); }
     finally { pending.current = false; setBusy(false); }
@@ -62,6 +64,24 @@ export function AutomaticReviewSettings({ organizationId }: { organizationId: st
         {settings && !settings.can_manage && <p className={styles.hint}>Only workspace owners and admins can change this.</p>}
       </div>
     </div>
+    <form className={styles.row} onSubmit={event => {
+      event.preventDefault();
+      void change("automatic_round_limit", Number(roundLimit));
+    }}>
+      <div className={styles.fieldDescription}>
+        <label htmlFor="automatic-round-limit">Automatic review rounds per PR</label>
+        <p id="automatic-round-limit-help">Pause after this many automatic reviews on a pull request. Each PR has its own count. Enter 0 for unlimited rounds.</p>
+      </div>
+      <div className={styles.field}>
+        <input id="automatic-round-limit" className={styles.input} type="number" min={0} max={2147483647} step={1} required
+          aria-describedby="automatic-round-limit-help" value={roundLimit} disabled={!settings?.can_manage || busy}
+          onChange={event => setRoundLimit(event.target.value)} />
+        <div className={styles.authorActions}>
+          <button type="submit" className={shared.primaryButton}
+            disabled={!settings?.can_manage || busy || roundLimit === "" || Number(roundLimit) === settings.automatic_round_limit}>Save limit</button>
+        </div>
+      </div>
+    </form>
     <div className={styles.row}>
       <div className={styles.fieldDescription}>
         <label htmlFor="check-threshold">GitHub check failure threshold</label>
