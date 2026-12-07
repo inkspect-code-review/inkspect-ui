@@ -1,6 +1,7 @@
 "use client";
 
 import { useDashboardEdition, useDashboardWidgets } from "./dashboard-edition";
+import { useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { BookOpen, Check, ChevronDown, ChevronsUpDown, CircleHelp, LockKeyhole, MessageSquare, Plus, X } from "lucide-react";
@@ -34,6 +35,7 @@ export function AppSidebar({ section, homeHref, organizations, activeOrganizatio
   const { open, isMobile, setOpenMobile } = useSidebar();
   const hasSupport = edition.sections.some(item => item.id === "support");
   const compact = !isMobile && !open;
+  const openingFeedback = useRef(false);
   const closeMobile = () => setOpenMobile(false);
 
   return <Sidebar collapsible="icon" className={styles.sidebar} aria-label="Workspace navigation">
@@ -86,22 +88,19 @@ export function AppSidebar({ section, homeHref, organizations, activeOrganizatio
           </div>)}
         </nav>
         <div className={styles.help}>
-          {isMobile ? <DropdownMenu>
+          <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button type="button" className={`${styles.navLink} ${styles.navButton}`} aria-label="Help" data-active={section === "support"}>
-                <CircleHelp size={18} /><span>Help</span><ChevronsUpDown className={styles.helpArrow} aria-hidden="true" />
+              <button id="workspace-feedback-trigger" type="button" className={`${styles.navLink} ${styles.navButton}`} aria-label="Help" title={compact ? "Help" : undefined} data-active={section === "support"}>
+                <CircleHelp size={18} /><span>Help</span>{!compact && <ChevronsUpDown className={styles.helpArrow} aria-hidden="true" />}
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent className="w-64 rounded-lg" side="top" align="end" sideOffset={12} collisionPadding={12}>
-              {onOpenFeedback && <DropdownMenuItem id="workspace-feedback-trigger" className="min-h-11" onSelect={() => { closeMobile(); onOpenFeedback(); }}><MessageSquare />Feedback</DropdownMenuItem>}
+            <DropdownMenuContent className="w-64 rounded-lg" side={isMobile ? "top" : "right"} align="end" sideOffset={12} collisionPadding={12}
+              onCloseAutoFocus={event => { if (openingFeedback.current) event.preventDefault(); openingFeedback.current = false; }}>
+              {onOpenFeedback && <DropdownMenuItem className="min-h-11" aria-haspopup="dialog" onSelect={() => { openingFeedback.current = true; closeMobile(); onOpenFeedback(); }}><MessageSquare />Feedback</DropdownMenuItem>}
               {hasSupport && <DropdownMenuItem className="min-h-11" asChild><Link href="/dashboard?view=support" aria-current={section === "support" ? "page" : undefined} onClick={closeMobile}><DashboardIcon name="support" />Support</Link></DropdownMenuItem>}
               <DropdownMenuItem className="min-h-11" asChild><a href="https://inkspect.si/docs" target="_blank" rel="noopener noreferrer" onClick={closeMobile}><BookOpen />Documentation</a></DropdownMenuItem>
             </DropdownMenuContent>
-          </DropdownMenu> : <>
-          {onOpenFeedback && <button id="workspace-feedback-trigger" type="button" className={`${styles.navLink} ${styles.navButton}`} aria-label="Feedback" aria-haspopup="dialog" title={compact ? "Feedback" : undefined} onClick={() => { closeMobile(); onOpenFeedback(); }}><MessageSquare size={18} /><span>Feedback</span></button>}
-          {hasSupport && <Link className={styles.navLink} href="/dashboard?view=support" aria-label="Support" title={compact ? "Support" : undefined} aria-current={section === "support" ? "page" : undefined} onClick={closeMobile}><DashboardIcon name="support" /><span>Support</span></Link>}
-          <a className={styles.navLink} href="https://inkspect.si/docs" target="_blank" rel="noopener noreferrer" aria-label="Documentation" title={compact ? "Documentation" : undefined}><BookOpen size={18} /><span>Documentation</span></a>
-          </>}
+          </DropdownMenu>
           {!onOpenAbout && <p className={styles.version} title="UI version">UI {process.env.NEXT_PUBLIC_UI_VERSION === "dev" ? "dev" : `v${process.env.NEXT_PUBLIC_UI_VERSION}`}</p>}
         </div>
       </div>
