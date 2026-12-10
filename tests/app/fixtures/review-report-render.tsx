@@ -323,3 +323,15 @@ test("merged and closed reports reflect the pull request state while preserving 
     }
   }
 });
+
+test("each finding links to its evidence and its pinned source", () => {
+  const value = fixture();
+  const evidence = value.report.evidence[0];
+  evidence.kind = "source_excerpt";
+  evidence.location = {path:"src/consumer.ts",start_line:40,end_line:43};
+  evidence.artifact_ref = "https://github.com/example/project/blob/" + evidence.revision.revision_id + "/src/consumer.ts#L40-L43";
+  const {document} = parseHTML(renderToStaticMarkup(<ReviewReportView value={value} />));
+  const link = document.querySelector('#review-findings a[href="#evidence-E1"]');
+  assert.equal(link?.textContent,"src/consumer.ts:40–43");
+  assert.equal(document.querySelector('#evidence-E1 a')?.getAttribute("href"),evidence.artifact_ref);
+});

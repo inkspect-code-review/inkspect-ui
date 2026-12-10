@@ -63,12 +63,12 @@ function FixPrompt({ value, label = "AI fix prompt" }: { value: string; label?: 
   </div>;
 }
 const EvidenceNavigation = createContext<((id: string) => void) | null>(null);
-function EvidenceLinks({ ids }: { ids?: string[] }) {
+function EvidenceLinks({ ids, locations }: { ids?: string[]; locations?: ReadonlyMap<string,string> }) {
   const navigate = useContext(EvidenceNavigation);
   if (!ids?.length) return null;
   return <span className={styles.evidenceLinks}>{ids.map(id => <a key={id} href={`#evidence-${encodeURIComponent(id)}`} onClick={event => {
     if (navigate) { event.preventDefault(); navigate(id); }
-  }}>{id}</a>)}</span>;
+  }}>{locations?.get(id) || id}</a>)}</span>;
 }
 export function ReviewDiagram({ diagram }: { diagram: NonNullable<ReviewReport["diagram"]> }) {
   const marker = useId().replaceAll(":", "");
@@ -125,6 +125,8 @@ function Findings({ value, organizationId }: { value: DisplayValue; organization
   const r = value.report;
   const allPrompts = "finding_prompts" in value ? allFindingFixPrompts(value) : "";
   const [copyFailed, setCopyFailed] = useState(false);
+  const evidenceLocations = new Map(r.evidence.filter(e=>e.location).map(e=>[e.id,
+    `${e.location!.path}:${e.location!.start_line}${e.location!.end_line === e.location!.start_line ? "" : `–${e.location!.end_line}`}`]));
   const visibleCards: ReactNode[] = [];
   const resolvedCards: ReactNode[] = [];
   r.findings.forEach((f, index) => {
@@ -135,7 +137,9 @@ function Findings({ value, organizationId }: { value: DisplayValue; organization
       {f.location && <code className={styles.findingLocation}>{f.location.path}{f.location.start_line && `:${f.location.start_line}`}{f.location.end_line && f.location.end_line !== f.location.start_line ? `–${f.location.end_line}` : ""}</code>}
       <FindingStatusControl value={status ?? undefined} organizationId={organizationId} repositoryId={Number(r.run.target.repository_id)} jobId={r.run.id} ordinal={index + 1} findingId={f.id} title={f.title} />
       <p>{f.reason}</p>
-      <details className={styles.findingDetail}><summary>Suggested fix & verification</summary><dl><dt>Suggested fix</dt><dd>{f.suggestion}</dd><dt>How to verify</dt><dd>{f.verification}</dd></dl><EvidenceLinks ids={f.evidence_ids} /></details>
+      {!!f.evidence_ids?.length && <details className={styles.findingDetail}><summary>Evidence ({f.evidence_ids.length})</summary>
+        <EvidenceLinks ids={f.evidence_ids} locations={evidenceLocations} /></details>}
+      <details className={styles.findingDetail}><summary>Suggested fix & verification</summary><dl><dt>Suggested fix</dt><dd>{f.suggestion}</dd><dt>How to verify</dt><dd>{f.verification}</dd></dl></details>
       {"finding_prompts" in value && findingFixPrompt(value, f.id).trim() && <FixPrompt value={findingFixPrompt(value, f.id)} label="AI fix prompt" />}
     </article>);
   });
@@ -158,7 +162,7 @@ function Evidence({ report: r }: { report: SavedReport }) {
     {!r.evidence.length && <p className={styles.muted}>No separate evidence records were included.</p>}
     {r.evidence.map(e => <details key={e.id} id={`evidence-${encodeURIComponent(e.id)}`} tabIndex={-1} className={styles.evidence}>
       <summary><strong>{e.location?.path || e.id}</strong><span>{e.outcome.replaceAll("_", " ")}</span></summary>
-      <dl className={styles.metadata}><div><dt>Reference</dt><dd>{e.id}</dd></div><div><dt>Kind</dt><dd>{e.kind}</dd></div><div><dt>Origin</dt><dd>{e.origin}</dd></div><div><dt>Revision</dt><dd>{e.revision.revision_id}</dd></div>{e.location && <div><dt>Lines</dt><dd>{e.location.start_line}–{e.location.end_line}</dd></div>}{e.execution_id && <div><dt>Execution</dt><dd>{e.execution_id}</dd></div>}{e.artifact_ref && <div><dt>Artifact</dt><dd>{e.artifact_ref}</dd></div>}</dl>
+      <dl className={styles.metadata}><div><dt>Reference</dt><dd>{e.id}</dd></div><div><dt>Kind</dt><dd>{e.kind}</dd></div><div><dt>Origin</dt><dd>{e.origin}</dd></div><div><dt>Revision</dt><dd>{e.revision.revision_id}</dd></div>{e.location && <div><dt>Lines</dt><dd>{e.location.start_line}–{e.location.end_line}</dd></div>}{e.execution_id && <div><dt>Execution</dt><dd>{e.execution_id}</dd></div>}{e.artifact_ref && <div><dt>Artifact</dt><dd>{e.kind === "source_excerpt" && e.artifact_ref.startsWith("https://github.com/") ? <a href={e.artifact_ref} target="_blank" rel="noopener noreferrer">Open source at this revision</a> : e.artifact_ref}</dd></div>}</dl>
     </details>)}
   </section>;
 }

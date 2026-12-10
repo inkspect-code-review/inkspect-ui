@@ -6,6 +6,8 @@ as appropriate. The package's `0.1.0` version is not a claim of a tagged release
 
 ## Unreleased
 
+- 2026-12-10 — Show verified source ranges on finding cards and link them to their evidence records.
+
 - 2026-12-07 — Show closed and merged pull requests in unsuccessful reviews and give notification actions their own row.
 
 - 2026-12-06 — Group desktop sidebar help actions in the same Help menu used on mobile.
